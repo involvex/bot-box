@@ -673,10 +673,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(review_queue)
         .child(market_cards);
 
-    let main_pane = if s.screen == 1 {
-        market_pane
-    } else {
-        chat_pane
+    let main_pane = match s.screen {
+        1 => market_pane,
+        2 => crate::pairing_browser::pair_pane(&k, s),
+        _ => chat_pane,
     };
 
     let queue_open = if s.queue_open {
@@ -770,34 +770,62 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     ),
             );
         }
-        agent_strip = agent_strip.child(
-            row()
-                .key("nav-market")
-                .h(28.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS)
-                .fill(if s.screen == 1 {
-                    k.c.bg_accent
-                } else {
-                    k.c.layer_01
-                })
-                .border(1.0, k.c.border_muted)
-                .motion(SPRING)
-                .on_press(|st: &mut State| {
-                    st.screen = 1;
-                    crate::marketplace::refresh(st);
-                })
-                .child(
-                    text("Market")
-                        .font(FONT_UI)
-                        .color(if s.screen == 1 {
-                            k.c.text_inverse
-                        } else {
-                            k.c.text_base
-                        }),
-                ),
-        );
+        agent_strip = agent_strip
+            .child(
+                row()
+                    .key("nav-market")
+                    .h(28.0)
+                    .px(10.0)
+                    .center_y()
+                    .radius(RADIUS)
+                    .fill(if s.screen == 1 {
+                        k.c.bg_accent
+                    } else {
+                        k.c.layer_01
+                    })
+                    .border(1.0, k.c.border_muted)
+                    .motion(SPRING)
+                    .on_press(|st: &mut State| {
+                        st.screen = 1;
+                        crate::marketplace::refresh(st);
+                    })
+                    .child(
+                        text("Market")
+                            .font(FONT_UI)
+                            .color(if s.screen == 1 {
+                                k.c.text_inverse
+                            } else {
+                                k.c.text_base
+                            }),
+                    ),
+            )
+            .child(
+                row()
+                    .key("nav-pair")
+                    .h(28.0)
+                    .px(10.0)
+                    .center_y()
+                    .radius(RADIUS)
+                    .fill(if s.screen == 2 {
+                        k.c.bg_accent
+                    } else {
+                        k.c.layer_01
+                    })
+                    .border(1.0, k.c.border_muted)
+                    .motion(SPRING)
+                    .on_press(|st: &mut State| {
+                        st.screen = 2;
+                    })
+                    .child(
+                        text("Pair")
+                            .font(FONT_UI)
+                            .color(if s.screen == 2 {
+                                k.c.text_inverse
+                            } else {
+                                k.c.text_base
+                            }),
+                    ),
+            );
         col()
             .key("body")
             .w_full()
@@ -829,7 +857,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(spacer().h(8.0))
             .child(text("Views").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
             .child(screen_nav_item(&k, "Chat", "nav-chat", s.screen == 0, 0))
-            .child(screen_nav_item(&k, "Market", "nav-market", s.screen == 1, 1));
+            .child(screen_nav_item(&k, "Market", "nav-market", s.screen == 1, 1))
+            .child(screen_nav_item(&k, "Pair", "nav-pair", s.screen == 2, 2));
         row()
             .key("body")
             .w_full()

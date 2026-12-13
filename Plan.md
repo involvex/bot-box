@@ -72,7 +72,7 @@ xtask/
 ## Rune-UI-Regeln
 
 - Views in `crates/app/src/view.rs`: `col` / `row` / `el` / `text`, `rune_kit::root`
-- Desktop `App::titlebar` (28px). The caption band is `.window_drag()` and pads `Cx::chrome_insets` so the title stays clear of traffic lights and caption buttons. This Rune pin has no webview.
+- Desktop `App::titlebar` (28px). The caption band is `.window_drag()` and pads `Cx::chrome_insets` so the title stays clear of traffic lights and caption buttons. Pair tab embeds `apps/web` on Windows via `El::native_view` + wry (`BOTBOX_PAIRING_URL`, default `http://127.0.0.1:8788`); other platforms show a fallback.
 - `rune_theme_opencode::kit(cx.system_dark())`, nur `k.c.*`
 - Springs: Bounce `0.0`
 - `Cx::safe_area()` und `bottom.max(cx.keyboard_inset())`

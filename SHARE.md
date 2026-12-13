@@ -65,9 +65,32 @@ Someone running the Bot-Box desktop app who wants the window to move like a norm
 
 ### Announcement
 
-The desktop shell now draws its own caption band. Drag that band to move the window. The title stays clear of the macOS traffic lights and the Windows caption buttons. Android still uses the in-app toolbar title. This Rune revision has no embedded browser.
+The desktop shell now draws its own caption band. Drag that band to move the window. The title stays clear of the macOS traffic lights and the Windows caption buttons. Android still uses the in-app toolbar title.
 
 Repo: https://github.com/involvex/bot-box
+
+## Embedded Pair browser
+
+### Audience
+
+Someone running Bot-Box on Windows who wants pairing and team-token minting without leaving the desktop shell.
+
+### Announcement
+
+Bot-Box on Windows now has a Pair tab that embeds the local `apps/web` pairing UI with WebView2 (Rune `NativeView` + wry). It loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, loopback/LAN only) while chat still talks to `BOTBOX_WORKER_URL`. macOS, Linux, and Android show the URL to open externally instead. Needs the WebView2 runtime plus `bun run --filter @botbox/web dev` (and a worker) for a live page.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
 
 ## Marketplace v0
 

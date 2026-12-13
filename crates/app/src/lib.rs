@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod marketplace;
+mod pairing_browser;
 mod protocol;
 mod queue;
 mod stream;
@@ -21,11 +22,10 @@ pub struct AgentEntry {
     pub label: String,
 }
 
-#[derive(Clone)]
 pub struct State {
     /// Selected agent in `agents`.
     pub agent_index: usize,
-    /// 0 = chat, 1 = marketplace.
+    /// 0 = chat, 1 = marketplace, 2 = pair.
     pub screen: usize,
     pub provider: usize,
     pub stream: String,
@@ -35,6 +35,11 @@ pub struct State {
     pub runner_status: String,
     pub streaming: bool,
     pub worker_url: String,
+    /// Loopback/LAN URL for `apps/web` pairing UI (default `http://127.0.0.1:8788`).
+    pub pairing_url: String,
+    pub pairing_status: String,
+    #[cfg(windows)]
+    pub pair_slot: Option<rune::NativeView>,
     pub agents: Vec<AgentEntry>,
     pub market_listings: Vec<marketplace::MarketListing>,
     pub market_submissions: Vec<marketplace::MarketSubmission>,
@@ -62,6 +67,10 @@ impl Default for State {
             runner_status: "disconnected".into(),
             streaming: false,
             worker_url: "http://127.0.0.1:8787".into(),
+            pairing_url: "http://127.0.0.1:8788".into(),
+            pairing_status: "Open Pair to load the local pairing UI".into(),
+            #[cfg(windows)]
+            pair_slot: None,
             agents: vec![
                 AgentEntry {
                     id: "agent_1".into(),
@@ -126,6 +135,16 @@ pub fn init_state() -> State {
             state.worker_url = url;
         }
     }
+    if let Ok(url) = std::env::var("BOTBOX_PAIRING_URL") {
+        if stream::parse_worker_url(&url).is_ok() {
+            state.pairing_url = url;
+        }
+    }
+    #[cfg(windows)]
+    {
+        state.pair_slot = Some(rune::NativeView::new());
+        state.pairing_status = "Native view slot ready".into();
+    }
     state
 }
 
@@ -141,7 +160,8 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let b = marketplace::poll(state);
     let c = queue::poll(state);
     let d = teams::poll(state);
-    a || b || c || d
+    let e = pairing_browser::poll(state);
+    a || b || c || d || e
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -381,6 +401,26 @@ mod tests {
         assert!(rt.find("team-chip-0").is_some());
         assert!(rt.find("team-refresh").is_some());
         assert_eq!(rt.state.team_id, "global");
+    }
+
+    #[test]
+    fn pair_nav_opens_pair_pane() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("pair").is_none());
+        let (x, y) = rt.find("nav-pair").expect("nav-pair");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.screen, 2);
+        assert!(rt.find("pair").is_some());
+        assert!(rt.find("content").is_none());
+        assert!(rt.find("market").is_none());
     }
 }
 

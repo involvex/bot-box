@@ -55,8 +55,9 @@
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.
 - OpenCode on the runner uses `/api/session` plus `/api/event` in the agent directory. `OPENCODE_SERVER_PASSWORD` stays on the runner (HTTP Basic user `opencode`). Other local gateways stay on chat completions.
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. Only loopback and private LAN hosts are allowed.
+- Pair tab loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, same loopback/LAN allowlist) — the `apps/web` pairing UI. Windows hosts it via `El::native_view` + wry WebView2; other platforms show a fallback with the URL.
 - Provider drivers: `openai-compatible`, `opencode-workspace`, `cli-process` (runner `BOTBOX_CLI_PROVIDER` executable; JSON stdin → text stdout). Do not add an ACP adapter until a provider cannot use those three.
-- Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin has no webview slot.
+- Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin exposes `NativeView` / `El::native_view` (Windows Pair tab uses it).
 - Marketplace: `GET/POST /v1/marketplace/listings…` — agent templates clone a D1 agent row; plugin listings require `{ agentId }` and forward `plugin_install` so the runner writes `.opencode/plugins/<slug>/`; skill listings require `{ agentId }` and forward `skill_install` so the runner writes `.opencode/skills/<slug>/`. Submissions: `POST/GET /v1/marketplace/submissions` plus `…/:id/approve|reject`; Approve inserts into `marketplace_listings`.
 - Team tunnels: `GET/POST /v1/teams`, `GET /v1/teams/:id`, `POST …/rotate-token`. Runner connects to `/v1/runner/ws?team=<id>` with Bearer join token (`BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`). One active runner per team SessionHub (replace-on-connect). Chat/queue/files/install take optional `teamId` (default `global`). Mint tokens in `apps/web`; Rune toolbar selects the team.
 - Prompt bar is `rune_kit::TextInput` bound to `State.prompt` (`TextEdit`). Send / Return refuse an empty prompt instead of inventing a canned sentence.
@@ -73,5 +74,5 @@
 
 ## Learned workspace facts
 
-- `create-rune-app` scaffolded desktop+android with rev `10309b04e326…`.
+- `create-rune-app` scaffolded desktop+android; current pin is `b44959815ba9…` (NativeView / Windows HWND host).
 - Turborepo Basic example is wrong for this product; use hand-rolled `apps/*` + `packages/*`.
