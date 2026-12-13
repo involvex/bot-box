@@ -170,8 +170,24 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
             detail,
             ..
         } => {
-            let extra = detail.as_deref().unwrap_or("");
-            state.queue_items.push(format!("{task_id} · {status} · {extra}"));
+            let extra = detail.as_deref().unwrap_or("").to_string();
+            if let Some(item) = state
+                .queue_items
+                .iter_mut()
+                .find(|item| item.task_id == *task_id)
+            {
+                item.status = status.clone();
+                item.detail = extra;
+            } else {
+                state.queue_items.push(crate::QueueItem {
+                    task_id: task_id.clone(),
+                    status: status.clone(),
+                    detail: extra,
+                });
+            }
+            if !state.queue_open {
+                state.queue_open = true;
+            }
         }
         BotBoxEvent::Workspace { label, path, .. } => {
             push_line(state, &format!("workspace {label} {path}"));

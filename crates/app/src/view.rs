@@ -438,7 +438,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
 
     let queue_open = if s.queue_open {
-        let drawer = col()
+        let pending = s
+            .queue_items
+            .iter()
+            .find(|item| item.is_pending())
+            .cloned();
+        let mut drawer = col()
             .key("queue-drawer")
             .padding(12.0)
             .gap(8.0)
@@ -449,23 +454,34 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 text(if s.queue_items.is_empty() {
                     "No tasks".into()
                 } else {
-                    s.queue_items.join("\n")
+                    s.queue_items
+                        .iter()
+                        .map(|item| item.line())
+                        .collect::<Vec<_>>()
+                        .join("\n")
                 })
                 .font(FONT_UI)
                 .color(k.c.text_muted),
-            )
-            .child(
-                Button::new("Add pending task")
-                    .on_press(|s: &mut State| {
-                        let n = s.queue_items.len() + 1;
-                        s.queue_items
-                            .push(format!("task_{n} · pending · approval ask"));
-                    })
-                    .build(&k)
-                    .key("queue-add"),
             );
+        if let Some(item) = pending {
+            let task_id = item.task_id.clone();
+            let reject_id = item.task_id.clone();
+            drawer = drawer
+                .child(
+                    Button::new("Approve")
+                        .on_press(move |s: &mut State| crate::queue::approve(s, task_id.clone()))
+                        .build(&k)
+                        .key("queue-approve"),
+                )
+                .child(
+                    Button::new("Reject")
+                        .on_press(move |s: &mut State| crate::queue::reject(s, reject_id.clone()))
+                        .build(&k)
+                        .key("queue-reject"),
+                );
+        }
         if compact {
-            drawer.w_full().h(160.0)
+            drawer.w_full().h(200.0)
         } else {
             drawer.w(220.0).h_full()
         }

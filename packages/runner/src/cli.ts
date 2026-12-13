@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
 import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.ts";
 import { FileIngress, handleFileCommand } from "./files.ts";
-import { streamOpenCodeWorkspace } from "./opencode-agent.ts";
+import { OpenCodeAskQueue, streamOpenCodeWorkspace } from "./opencode-agent.ts";
 
 type RunnerConfig = {
   workerUrl: string;
@@ -61,6 +61,7 @@ async function main() {
 async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
   const ingress = new FileIngress();
   const openCodeSessions = new Map<string, string>();
+  const askQueue = new OpenCodeAskQueue();
   const ws = new WebSocket(wsUrl(config.workerUrl), {
     headers: config.token ? { authorization: `Bearer ${config.token}` } : {},
   });
@@ -140,6 +141,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
             agentId,
             sessions: openCodeSessions,
             approvalMode: config.approvalMode,
+            askQueue,
             onEvent: send,
           });
           return;
@@ -163,12 +165,22 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
       }
 
       if (msg.kind === "queue_approve" && msg.taskId) {
+        const asked = await askQueue.resolve(msg.taskId, "once");
+        if (asked) {
+          send(asked);
+          return;
+        }
         const event = queue.approve(msg.taskId);
         if (event) send(event);
         return;
       }
 
       if (msg.kind === "queue_reject" && msg.taskId) {
+        const asked = await askQueue.resolve(msg.taskId, "reject");
+        if (asked) {
+          send(asked);
+          return;
+        }
         const event = queue.reject(msg.taskId);
         if (event) send(event);
       }

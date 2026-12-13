@@ -41,7 +41,7 @@ Ein Treiber `openai-compatible` (Chat Completions + SSE). Presets unterscheiden 
 | xAI | `https://api.x.ai/v1` | `XAI_API_KEY` |
 | Custom | freie Base-URL | konfigurierbar |
 
-OpenCode am Runner ist ein Workspace-Agent (`/api/session` im Agent-Verzeichnis, Events über `/api/event`). Andere lokale Gateways bleiben OpenAI-kompatible Chat Completions. `allow` beantwortet OpenCode-Permissions mit `once`; `ask` meldet sie nur als `queue_status`.
+OpenCode am Runner ist ein Workspace-Agent (`/api/session` im Agent-Verzeichnis, Events über `/api/event`). Andere lokale Gateways bleiben OpenAI-kompatible Chat Completions. `allow` beantwortet OpenCode-Permissions mit `once`; `ask` stellt sie in die Queue, und Approve/Reject am Shell (über Worker → Runner) antwortet mit `once` bzw. `reject`.
 
 ACP- und CLI-Adapter gibt es nicht. Die aktuellen Presets sprechen entweder Chat Completions oder die OpenCode-Session-API. Ein Adapter kommt erst dazu, wenn ein Provider keinen der beiden Wege kann.
 

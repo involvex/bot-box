@@ -286,6 +286,32 @@ export default {
       return json(event, { status: 201 });
     }
 
+    const queueAction = path.match(/^\/v1\/queues\/([^/]+)\/(approve|reject)$/);
+    if (queueAction && request.method === "POST") {
+      const taskId = decodeURIComponent(queueAction[1]!);
+      const action = queueAction[2]!;
+      if (!taskId) return json({ error: "task_required" }, { status: 400 });
+      const kind = action === "approve" ? "queue_approve" : "queue_reject";
+      try {
+        const forward = await hubStub(env, "global").fetch("https://hub/runner/forward", {
+          method: "POST",
+          body: JSON.stringify({ kind, taskId }),
+        });
+        if (!forward.ok) return json({ error: "runner_unavailable" }, { status: 503 });
+      } catch {
+        return json({ error: "runner_unavailable" }, { status: 503 });
+      }
+      const status = action === "approve" ? "approved" : "rejected";
+      try {
+        await env.DB.prepare(`UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?`)
+          .bind(status, new Date().toISOString(), taskId)
+          .run();
+      } catch {
+        /* ok without D1 */
+      }
+      return json({ ok: true, taskId, status }, { status: 202 });
+    }
+
     if (path === "/v1/messages" && request.method === "POST") {
       const body = (await request.json()) as {
         fromAgentId?: string;

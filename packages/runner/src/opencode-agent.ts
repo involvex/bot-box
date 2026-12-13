@@ -1,6 +1,62 @@
 import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
 
 export type OpenCodeApproval = "ask" | "allow";
+export type OpenCodePermissionDecision = "once" | "reject";
+
+export type PendingOpenCodePermission = {
+  taskId: string;
+  agentId: string;
+  detail: string;
+  origin: string;
+  openCodeSessionId: string;
+  password?: string;
+};
+
+/** Tracks OpenCode permission prompts that wait for a queue approve/reject in ask mode. */
+export class OpenCodeAskQueue {
+  private pending = new Map<string, PendingOpenCodePermission>();
+
+  register(entry: PendingOpenCodePermission): void {
+    this.pending.set(entry.taskId, entry);
+  }
+
+  get(taskId: string): PendingOpenCodePermission | undefined {
+    return this.pending.get(taskId);
+  }
+
+  async resolve(
+    taskId: string,
+    decision: OpenCodePermissionDecision,
+    fetchImpl: typeof fetch = fetch,
+  ): Promise<BotBoxEvent | null> {
+    const entry = this.pending.get(taskId);
+    if (!entry) return null;
+    const result = await replyOpenCodePermission({
+      origin: entry.origin,
+      openCodeSessionId: entry.openCodeSessionId,
+      requestId: entry.taskId,
+      password: entry.password,
+      decision,
+      fetchImpl,
+    });
+    this.pending.delete(taskId);
+    if (!result.ok) {
+      return {
+        type: "error",
+        agentId: entry.agentId,
+        code: `http_${result.status}`,
+        message: `opencode permission reply failed (${result.status})`,
+      };
+    }
+    return {
+      type: "queue_status",
+      taskId,
+      agentId: entry.agentId,
+      status: decision === "once" ? "approved" : "rejected",
+      detail: entry.detail,
+    };
+  }
+}
 
 /** OpenCode server root. Preset base URLs often end in `/v1` for the chat gateway. */
 export function openCodeServerRoot(baseUrl: string): string {
@@ -207,10 +263,33 @@ async function postJson(
   });
 }
 
+/** Reply to one OpenCode permission prompt (`once` or `reject`). */
+export async function replyOpenCodePermission(opts: {
+  origin: string;
+  openCodeSessionId: string;
+  requestId: string;
+  password?: string;
+  decision: OpenCodePermissionDecision;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: boolean; status: number }> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const reply = await postJson(
+    fetchImpl,
+    openCodeEndpoint(
+      opts.origin,
+      `/api/session/${opts.openCodeSessionId}/permission/${opts.requestId}/reply`,
+    ),
+    opts.password,
+    { decision: opts.decision },
+  );
+  return { ok: reply.ok, status: reply.status };
+}
+
 /**
  * Drive OpenCode as a workspace agent: one session per directory, prompt the
  * latest user text, and translate `/api/event` into Bot-Box events.
- * `allow` replies to permission prompts with `once`. `ask` only reports them.
+ * `allow` replies to permission prompts with `once`. `ask` queues them until
+ * the runner receives `queue_approve` / `queue_reject`.
  */
 export async function streamOpenCodeWorkspace(opts: {
   baseUrl: string;
@@ -221,6 +300,7 @@ export async function streamOpenCodeWorkspace(opts: {
   agentId: string;
   sessions: Map<string, string>;
   approvalMode: OpenCodeApproval;
+  askQueue?: OpenCodeAskQueue;
   fetchImpl?: typeof fetch;
   onEvent: (event: BotBoxEvent) => void | Promise<void>;
 }): Promise<void> {
@@ -354,23 +434,38 @@ export async function streamOpenCodeWorkspace(opts: {
         continue;
       }
       const interpreted = interpretOpenCodeEvent(parsed, ctx);
-      if (interpreted.permissionRequestId && opts.approvalMode === "allow") {
-        const reply = await postJson(
-          fetchImpl,
-          openCodeEndpoint(
+      if (interpreted.permissionRequestId) {
+        const queueEvent = interpreted.events.find((event) => event.type === "queue_status");
+        const detail =
+          queueEvent && queueEvent.type === "queue_status"
+            ? (queueEvent.detail ?? "permission")
+            : "permission";
+        if (opts.approvalMode === "allow") {
+          const reply = await replyOpenCodePermission({
             origin,
-            `/api/session/${openCodeSessionId}/permission/${interpreted.permissionRequestId}/reply`,
-          ),
-          opts.password,
-          { decision: "once" },
-        );
-        if (!reply.ok) {
-          await opts.onEvent({
-            type: "error",
-            sessionId: opts.sessionId,
+            openCodeSessionId,
+            requestId: interpreted.permissionRequestId,
+            password: opts.password,
+            decision: "once",
+            fetchImpl,
+          });
+          if (!reply.ok) {
+            await opts.onEvent({
+              type: "error",
+              sessionId: opts.sessionId,
+              agentId: opts.agentId,
+              code: `http_${reply.status}`,
+              message: `opencode permission reply failed (${reply.status})`,
+            });
+          }
+        } else {
+          opts.askQueue?.register({
+            taskId: interpreted.permissionRequestId,
             agentId: opts.agentId,
-            code: `http_${reply.status}`,
-            message: `opencode permission reply failed (${reply.status})`,
+            detail,
+            origin,
+            openCodeSessionId,
+            password: opts.password,
           });
         }
       }
