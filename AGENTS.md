@@ -43,7 +43,7 @@
 - Prefer `rune_theme_opencode::kit` semantic colors (`k.c.*`) over raw hex.
 - Pad with `Cx::safe_area()` and `bottom.max(cx.keyboard_inset())`.
 - Springs use bounce `0.0`.
-- Provider secrets are names only (`OPENAI_API_KEY`, …); never put values on argv or in git.
+- Provider secrets are names only (`OPENAI_API_KEY`, `KILO_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `CUSTOM_API_KEY`); never put values on argv or in git.
 - Cloud keys stay on the worker; local keys stay on the runner.
 - Custom chip upserts stable `profile_custom` via `POST /v1/providers` (secret name only; base URL + model required).
 
@@ -67,6 +67,7 @@
 - Chat turns persist in D1 `chat_turns` (not `messages`). Worker appends the latest user on `/v1/chat/stream` and the assistant on `done`; `GET /v1/sessions/:sessionId/turns` resumes. The shell sends the last N turns in `messages` and reloads on startup / agent switch. Toolbar **New chat** mints `ses_{agentId}_{…}`, clears in-memory stream/history only (old session stays resumable in D1); agent switch returns to default `ses_{agentId}`.
 - Pair tab loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, same loopback/LAN allowlist) — the `apps/web` pairing UI. Windows hosts it via `El::native_view` + wry WebView2; every platform also has **Open in browser** (`Tx::open_url`). macOS/Linux/Android use that path as the primary Pair UX. On a physical Android device, `127.0.0.1` is the phone — `adb reverse tcp:8788 tcp:8788` or a LAN `BOTBOX_PAIRING_URL`.
 - Provider drivers: `openai-compatible`, `opencode-workspace`, `cli-process` (`BOTBOX_CLI_PROVIDER`; JSON stdin → text stdout), `acp` (`BOTBOX_ACP_PROVIDER`; stdio ACP JSON-RPC).
+- Cloud `resolveSecret` only reads the provider key allowlist (`OPENAI_API_KEY`, `KILO_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `CUSTOM_API_KEY`); cloud base URLs must be HTTPS or loopback/LAN HTTP. `RUNNER_TOKEN` is never a provider secret.
 - Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin exposes `NativeView` / `El::native_view` (Windows Pair tab uses it).
 - Marketplace: `GET/POST /v1/marketplace/listings…` — agent templates clone a D1 agent row; plugin listings require `{ agentId }` and forward `plugin_install` so the runner writes `.opencode/plugins/<slug>/`; skill listings require `{ agentId }` and forward `skill_install` so the runner writes `.opencode/skills/<slug>/`. Submissions: `POST/GET /v1/marketplace/submissions` plus `…/:id/approve|reject`; Approve inserts into `marketplace_listings`.
 - Team tunnels: `GET/POST /v1/teams`, `GET /v1/teams/:id`, `POST …/rotate-token`. Runner connects to `/v1/runner/ws?team=<id>` with Bearer join token (`BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`). One active runner per team SessionHub (replace-on-connect). Chat/queue/files/install take optional `teamId` (default `global`). Mint tokens in `apps/web`; Rune toolbar selects the team.

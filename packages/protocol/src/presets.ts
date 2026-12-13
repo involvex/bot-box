@@ -141,6 +141,19 @@ const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 const FORBIDDEN_SECRET_VALUE_KEYS = ["apiKey", "secret", "token", "value"] as const;
 
+/** Worker env names `resolveSecret` may read. `RUNNER_TOKEN` is not on this list. */
+export const CLOUD_PROVIDER_SECRET_NAMES = [
+  "OPENAI_API_KEY",
+  "KILO_API_KEY",
+  "GEMINI_API_KEY",
+  "XAI_API_KEY",
+  "CUSTOM_API_KEY",
+] as const;
+
+export type CloudProviderSecretName = (typeof CLOUD_PROVIDER_SECRET_NAMES)[number];
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+
 export function isProviderPresetId(value: unknown): value is ProviderPresetId {
   return (
     typeof value === "string" &&
@@ -150,6 +163,46 @@ export function isProviderPresetId(value: unknown): value is ProviderPresetId {
 
 export function isSecretName(value: unknown): value is string {
   return typeof value === "string" && SECRET_NAME_RE.test(value);
+}
+
+export function isCloudProviderSecretName(value: unknown): value is CloudProviderSecretName {
+  return (
+    typeof value === "string" &&
+    (CLOUD_PROVIDER_SECRET_NAMES as readonly string[]).includes(value)
+  );
+}
+
+function isPrivateIpv4(host: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return false;
+  const octets = match.slice(1, 5).map((part) => Number(part));
+  const [a, b] = octets;
+  if (octets.some((octet) => octet > 255) || a === undefined || b === undefined) return false;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+function isLoopbackOrPrivateLanHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (LOOPBACK_HOSTS.has(host)) return true;
+  if (host.startsWith("169.254.") || host === "0.0.0.0") return false;
+  return isPrivateIpv4(host);
+}
+
+/** HTTPS anywhere, or HTTP only to loopback / private LAN. No userinfo. */
+export function isAllowedCloudBaseUrl(value: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(value.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) return false;
+  if (parsed.protocol === "https:") return true;
+  if (parsed.protocol !== "http:") return false;
+  return isLoopbackOrPrivateLanHost(parsed.hostname);
 }
 
 export function isCreateProviderProfileRequest(
@@ -166,24 +219,31 @@ export function isCreateProviderProfileRequest(
   if (row.model !== undefined && typeof row.model !== "string") return false;
   if (row.secretName !== undefined && typeof row.secretName !== "string") return false;
 
+  const cloud = getPreset(row.presetId).preferredRoute === "cloud";
+
   if (row.presetId === "custom") {
     if (typeof row.baseUrl !== "string" || row.baseUrl.trim().length === 0) return false;
     if (typeof row.model !== "string" || row.model.trim().length === 0) return false;
-    if (!isSecretName(row.secretName)) return false;
-    try {
-      const parsed = new URL(row.baseUrl.trim());
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    } catch {
+    if (!isCloudProviderSecretName(row.secretName)) return false;
+    if (!isAllowedCloudBaseUrl(row.baseUrl.trim())) return false;
+  } else if (row.secretName !== undefined && row.secretName !== "") {
+    if (cloud) {
+      if (!isCloudProviderSecretName(row.secretName)) return false;
+    } else if (!isSecretName(row.secretName)) {
       return false;
     }
-  } else if (row.secretName !== undefined && row.secretName !== "" && !isSecretName(row.secretName)) {
-    return false;
-  } else if (row.baseUrl !== undefined && row.baseUrl.trim().length > 0) {
-    try {
-      const parsed = new URL(row.baseUrl.trim());
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    } catch {
-      return false;
+  }
+
+  if (row.presetId !== "custom" && row.baseUrl !== undefined && row.baseUrl.trim().length > 0) {
+    if (cloud) {
+      if (!isAllowedCloudBaseUrl(row.baseUrl.trim())) return false;
+    } else {
+      try {
+        const parsed = new URL(row.baseUrl.trim());
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      } catch {
+        return false;
+      }
     }
   }
 
