@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod protocol;
+mod stream;
 mod view;
 
 use rune::AppSpec;
@@ -18,6 +19,8 @@ pub struct State {
     pub queue_open: bool,
     pub queue_items: Vec<String>,
     pub runner_status: String,
+    pub streaming: bool,
+    pub worker_url: String,
 }
 
 impl Default for State {
@@ -30,6 +33,8 @@ impl Default for State {
             queue_open: false,
             queue_items: Vec::new(),
             runner_status: "disconnected".into(),
+            streaming: false,
+            worker_url: "http://127.0.0.1:8787".into(),
         }
     }
 }
@@ -46,8 +51,25 @@ impl State {
     }
 }
 
+pub fn init_state() -> State {
+    let mut state = State::default();
+    if let Ok(url) = std::env::var("BOTBOX_WORKER_URL") {
+        if stream::parse_worker_url(&url).is_ok() {
+            state.worker_url = url;
+        }
+    }
+    state
+}
+
+pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
+    let mut spec = AppSpec::new(TITLE, size, init_state, view::view);
+    spec.setup = Some(stream::install_waker);
+    spec.poll = Some(stream::poll);
+    spec
+}
+
 pub fn desktop_spec() -> AppSpec<State> {
-    AppSpec::new(TITLE, (1100.0, 720.0), State::default, view::view)
+    app_spec((1100.0, 720.0))
 }
 
 #[cfg(test)]
@@ -124,13 +146,7 @@ mod tests {
 
 #[cfg(target_os = "android")]
 pub fn start() {
-    rune::App::new(AppSpec::new(
-        TITLE,
-        (390.0, 844.0),
-        State::default,
-        view::view,
-    ))
-    .run();
+    rune::App::new(app_spec((390.0, 844.0))).run();
 }
 
 #[cfg(target_os = "android")]

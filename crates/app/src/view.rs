@@ -154,18 +154,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_accent)
         .motion(SPRING)
-        .on_press(|s: &mut State| {
-            s.prompt = "Summarize the current workspace.".into();
-            if !s.stream.is_empty() {
-                s.stream.push('\n');
-            }
-            s.stream.push_str(&format!(
-                "→ {} · sample turn queued",
-                State::provider_label(s.provider)
-            ));
-        })
+        .on_press(|s: &mut State| crate::stream::begin_turn(s))
         .child(
-            text(if compact { "Send" } else { "Send sample" })
+            text(if s.streaming { "Sending" } else { "Send" })
                 .font(FONT_UI_SEMIBOLD)
                 .color(k.c.text_inverse),
         );
