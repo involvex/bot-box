@@ -17,17 +17,29 @@ describe("fixtures", () => {
 });
 
 describe("presets", () => {
-  test("includes openai, kilo, gemini, xai, opencode-local, custom", () => {
+  test("includes openai, kilo, gemini, xai, opencode-local, cli-local, custom", () => {
     const ids = PROVIDER_PRESETS.map((p) => p.id);
-    for (const id of ["openai", "kilo", "gemini", "xai", "opencode-local", "custom"] as const) {
+    for (const id of [
+      "openai",
+      "kilo",
+      "gemini",
+      "xai",
+      "opencode-local",
+      "cli-local",
+      "custom",
+    ] as const) {
       expect(ids).toContain(id);
-      expect(getPreset(id).secretName !== undefined || id === "custom").toBe(true);
+      expect(getPreset(id).secretName !== undefined || id === "custom" || id === "cli-local").toBe(
+        true,
+      );
     }
   });
 
-  test("opencode-local prefers runner route", () => {
+  test("opencode-local and cli-local prefer runner route", () => {
     expect(getPreset("opencode-local").preferredRoute).toBe("runner");
     expect(getPreset("opencode-local").driver).toBe("opencode-workspace");
+    expect(getPreset("cli-local").preferredRoute).toBe("runner");
+    expect(getPreset("cli-local").driver).toBe("cli-process");
     expect(getPreset("openai").driver).toBe("openai-compatible");
   });
 });

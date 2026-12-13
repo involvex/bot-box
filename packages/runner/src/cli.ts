@@ -2,6 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
+import { streamCliProcess } from "./cli-provider.ts";
 import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.ts";
 import { FileIngress, handleFileCommand } from "./files.ts";
 import { OpenCodeAskQueue, streamOpenCodeWorkspace } from "./opencode-agent.ts";
@@ -16,6 +17,7 @@ type RunnerConfig = {
   workspaceRoot: string;
   localBaseUrl: string;
   localApiKey?: string;
+  cliProvider?: string;
   approvalMode: "ask" | "allow";
 };
 
@@ -28,6 +30,7 @@ function loadConfig(): RunnerConfig {
     workspaceRoot: process.env.BOTBOX_WORKSPACE_ROOT ?? join(process.cwd(), ".botbox-workspaces"),
     localBaseUrl: process.env.BOTBOX_LOCAL_BASE_URL ?? "http://127.0.0.1:4096/v1",
     localApiKey: process.env.OPENCODE_SERVER_PASSWORD,
+    cliProvider: process.env.BOTBOX_CLI_PROVIDER,
     approvalMode: process.env.BOTBOX_APPROVAL === "allow" ? "allow" : "ask",
   };
 }
@@ -147,6 +150,9 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
         const useOpenCode =
           msg.driver === "opencode-workspace" ||
           (msg.driver == null && msg.presetId === "opencode-local");
+        const useCliProcess =
+          msg.driver === "cli-process" ||
+          (msg.driver == null && msg.presetId === "cli-local");
         if (useOpenCode) {
           await streamOpenCodeWorkspace({
             baseUrl,
@@ -158,6 +164,17 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
             sessions: openCodeSessions,
             approvalMode: config.approvalMode,
             askQueue,
+            onEvent: send,
+          });
+          return;
+        }
+        if (useCliProcess) {
+          await streamCliProcess({
+            command: config.cliProvider,
+            messages: msg.messages ?? [],
+            model: msg.model || "",
+            sessionId: msg.sessionId ?? "ses_local",
+            agentId,
             onEvent: send,
           });
           return;

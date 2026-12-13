@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "bun run ./src/cli.ts",
     "start": "bun run ./src/cli.ts",
+    "test": "bun test",
     "check": "tsc -p tsconfig.json --noEmit",
     "build": "bun build ./src/cli.ts --outdir ./dist --target bun"
   },

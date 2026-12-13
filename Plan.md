@@ -43,7 +43,7 @@ Ein Treiber `openai-compatible` (Chat Completions + SSE). Presets unterscheiden 
 
 OpenCode am Runner ist ein Workspace-Agent (`/api/session` im Agent-Verzeichnis, Events über `/api/event`). Andere lokale Gateways bleiben OpenAI-kompatible Chat Completions. `allow` beantwortet OpenCode-Permissions mit `once`; `ask` stellt sie in die Queue, und Approve/Reject am Shell (über Worker → Runner) antwortet mit `once` bzw. `reject`.
 
-ACP- und CLI-Adapter gibt es nicht. Die aktuellen Presets sprechen entweder Chat Completions oder die OpenCode-Session-API. Ein Adapter kommt erst dazu, wenn ein Provider keinen der beiden Wege kann.
+Neben Chat Completions und der OpenCode-Session-API gibt es `cli-process` (Runner spawnt `BOTBOX_CLI_PROVIDER`). Ein ACP-Adapter kommt erst, wenn ein Provider keinen dieser drei Wege kann.
 
 ---
 
@@ -54,7 +54,7 @@ Cargo.toml  rune.toml  package.json  turbo.json
 apps/desktop/     # Scripts → rune (cwd = Repo-Root)
 apps/mobile/      # Scripts → cargo xtask android
 apps/web/         # Pairing + Health only
-apps/cli/         # pair, providers, runner status
+apps/cli/         # operator CLI: teams, files, market, queue, chat (--json/--team)
 packages/protocol/
 packages/worker/
 packages/runner/

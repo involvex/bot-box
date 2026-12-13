@@ -2,8 +2,12 @@
 
 export type RouteMode = "cloud" | "runner";
 
-/** openai-compatible is chat completions. opencode-workspace uses the session API. */
-export type ProviderDriver = "openai-compatible" | "opencode-workspace";
+/**
+ * openai-compatible: chat completions.
+ * opencode-workspace: OpenCode session API.
+ * cli-process: runner spawns BOTBOX_CLI_PROVIDER (stdin JSON → stdout text).
+ */
+export type ProviderDriver = "openai-compatible" | "opencode-workspace" | "cli-process";
 
 export type ProviderPresetId =
   | "openai"
@@ -11,6 +15,7 @@ export type ProviderPresetId =
   | "gemini"
   | "xai"
   | "opencode-local"
+  | "cli-local"
   | "custom";
 
 export type ProviderPreset = {
@@ -73,6 +78,16 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     secretName: "OPENCODE_SERVER_PASSWORD",
     preferredRoute: "runner",
     driver: "opencode-workspace",
+  },
+  {
+    id: "cli-local",
+    label: "Local CLI provider",
+    baseUrl: "",
+    defaultModel: "",
+    /** No cloud secret; runner reads BOTBOX_CLI_PROVIDER (executable path). */
+    secretName: "",
+    preferredRoute: "runner",
+    driver: "cli-process",
   },
   {
     id: "custom",
