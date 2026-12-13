@@ -1,6 +1,6 @@
 # Bot-Box
 
-Provider-neutral cross-platform agent workspace (Rune UI + Cloudflare Worker + optional self-host runner). OpenAI-compatible presets cover OpenAI, Kilo Gateway, Gemini, xAI, and custom base URLs. OpenCode attaches via the runner as a local gateway.
+Provider-neutral cross-platform agent workspace (Rune UI + Cloudflare Worker + optional self-host runner). OpenAI-compatible presets cover OpenAI, Kilo Gateway, Gemini, xAI, and custom base URLs. OpenCode attaches via the runner as a workspace agent (session scoped to the agent directory). Other local base URLs stay OpenAI-compatible chat completions.
 
 See [Plan.md](Plan.md) and [Roadmap.md](Roadmap.md).
 

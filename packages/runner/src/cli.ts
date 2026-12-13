@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
 import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.ts";
 import { FileIngress, handleFileCommand } from "./files.ts";
+import { streamOpenCodeWorkspace } from "./opencode-agent.ts";
 
 type RunnerConfig = {
   workerUrl: string;
@@ -59,6 +60,7 @@ async function main() {
 
 async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
   const ingress = new FileIngress();
+  const openCodeSessions = new Map<string, string>();
   const ws = new WebSocket(wsUrl(config.workerUrl), {
     headers: config.token ? { authorization: `Bearer ${config.token}` } : {},
   });
@@ -99,6 +101,8 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
         index?: number;
         dataBase64?: string;
         last?: boolean;
+        presetId?: string;
+        driver?: string;
       };
       try {
         msg = JSON.parse(String(ev.data));
@@ -122,8 +126,26 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
           path,
           label: agentId,
         });
+        const baseUrl = msg.baseUrl || config.localBaseUrl;
+        const useOpenCode =
+          msg.driver === "opencode-workspace" ||
+          (msg.driver == null && msg.presetId === "opencode-local");
+        if (useOpenCode) {
+          await streamOpenCodeWorkspace({
+            baseUrl,
+            password: config.localApiKey,
+            directory: path,
+            messages: msg.messages ?? [],
+            sessionId: msg.sessionId ?? "ses_local",
+            agentId,
+            sessions: openCodeSessions,
+            approvalMode: config.approvalMode,
+            onEvent: send,
+          });
+          return;
+        }
         await streamLocalCompatible({
-          baseUrl: msg.baseUrl || config.localBaseUrl,
+          baseUrl,
           apiKey: config.localApiKey,
           model: msg.model || "",
           messages: msg.messages ?? [],

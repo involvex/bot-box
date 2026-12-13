@@ -16,3 +16,13 @@ Repo: https://github.com/involvex/bot-box
 ## Do not
 - Paid ads, boosts, or new SaaS accounts
 - Cold-message strangers at scale
+
+## OpenCode workspace agent
+
+### Audience
+People who already run OpenCode on a machine and want a phone or desktop client to talk to that workspace.
+
+### Announcement
+The Bot-Box runner can drive OpenCode as a workspace agent, not only as an OpenAI-compatible chat URL. It opens a session in the agent directory, sends the latest user message, and maps text, tool calls, and permission prompts back onto the Bot-Box event stream. With approval mode `allow`, permission prompts are accepted once. The OpenCode password stays on the runner.
+
+Repo: https://github.com/involvex/bot-box

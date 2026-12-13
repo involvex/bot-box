@@ -14,7 +14,7 @@ Cloudflare Worker (packages/worker)
   ├── SessionHub DO (live stream, client subscribers, runner socket)
   ├── cloud route → OpenAI-compatible API (OpenAI / Kilo / Gemini / xAI / custom)
   └── runner route → outbound WS → Self-Host Runner
-        └── local OpenAI-compatible base URL (OpenCode serve / local gateway)
+        └── OpenCode workspace agent, or a local OpenAI-compatible base URL
 ```
 
 | Schicht | Stack | Aufgabe |
@@ -41,7 +41,7 @@ Ein Treiber `openai-compatible` (Chat Completions + SSE). Presets unterscheiden 
 | xAI | `https://api.x.ai/v1` | `XAI_API_KEY` |
 | Custom | freie Base-URL | konfigurierbar |
 
-OpenCode ist kein eigener Chat-Dialekt: Runner spricht lokales OpenAI-kompatibles Gateway an; später Workspace-Agent.
+OpenCode am Runner ist ein Workspace-Agent (`/api/session` im Agent-Verzeichnis, Events über `/api/event`). Andere lokale Gateways bleiben OpenAI-kompatible Chat Completions. `allow` beantwortet OpenCode-Permissions mit `once`; `ask` meldet sie nur als `queue_status`.
 
 ---
 

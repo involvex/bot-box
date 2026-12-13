@@ -4,6 +4,7 @@ import {
   getPreset,
   type BotBoxEvent,
   type ChatStreamRequest,
+  type ProviderDriver,
   type ProviderProfile,
   type QueueStatusEvent,
 } from "@botbox/protocol";
@@ -51,6 +52,20 @@ async function loadProfile(env: Env, id: string): Promise<ProviderProfile | null
       route: ProviderProfile["route"];
     }>();
   return row ?? null;
+}
+
+function driverFor(presetId: string): ProviderDriver {
+  switch (presetId) {
+    case "openai":
+    case "kilo":
+    case "gemini":
+    case "xai":
+    case "opencode-local":
+    case "custom":
+      return getPreset(presetId).driver;
+    default:
+      return "openai-compatible";
+  }
 }
 
 function defaultProfile(): ProviderProfile {
@@ -351,6 +366,8 @@ export default {
                   model,
                   baseUrl: profile.baseUrl,
                   secretName: profile.secretName,
+                  presetId: profile.presetId,
+                  driver: driverFor(profile.presetId),
                 }),
               });
               if (!forward.ok) {

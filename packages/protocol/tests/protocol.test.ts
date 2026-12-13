@@ -27,5 +27,7 @@ describe("presets", () => {
 
   test("opencode-local prefers runner route", () => {
     expect(getPreset("opencode-local").preferredRoute).toBe("runner");
+    expect(getPreset("opencode-local").driver).toBe("opencode-workspace");
+    expect(getPreset("openai").driver).toBe("openai-compatible");
   });
 });
