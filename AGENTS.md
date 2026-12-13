@@ -21,6 +21,7 @@
 - `bun run --filter @botbox/cli test`
 - `cargo test -p app` — headless shell + protocol fixture tests
 - `cargo xtask android --abi arm64-v8a` — build APK (no adb; signs with `~/.android/debug.keystore`)
+- Tag `v*` runs `.github/workflows/release.yml` (desktop `bot-box-desktop` + Android APK). To rebuild assets for an existing tag after a workflow fix: `gh workflow run Release --ref main -f tag=v0.1.0`
 
 ## Layout
 

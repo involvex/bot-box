@@ -3,6 +3,12 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and attach assets to (e.g. v0.1.0)
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -23,6 +29,8 @@ jobs:
             asset: bot-box-windows-x64.exe
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build desktop
@@ -30,11 +38,16 @@ jobs:
       - name: Stage artifact
         shell: bash
         run: |
-          if [ -f target/release/desktop.exe ]; then
-            cp target/release/desktop.exe "${{ matrix.asset }}"
-          else
-            cp target/release/desktop "${{ matrix.asset }}"
+          set -euo pipefail
+          if [ -f target/release/bot-box-desktop.exe ]; then
+            cp target/release/bot-box-desktop.exe "${{ matrix.asset }}"
+          elif [ -f target/release/bot-box-desktop ]; then
+            cp target/release/bot-box-desktop "${{ matrix.asset }}"
             chmod +x "${{ matrix.asset }}"
+          else
+            echo "missing bot-box-desktop binary; target/release contains:"
+            ls -la target/release || true
+            exit 1
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -46,14 +59,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      # v3 defaults to installing the removed SDK `tools` package.
+      - uses: android-actions/setup-android@v4
       - name: SDK, NDK, Kotlin
         run: |
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
@@ -75,15 +91,27 @@ jobs:
     needs: [desktop, android]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - name: Create release
+      - name: Publish assets
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/* \
-            --repo "${{ github.repository }}" \
-            --title "${{ github.ref_name }}" \
-            --generate-notes
+          set -euo pipefail
+          ls -la dist
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* \
+              --repo "${{ github.repository }}" \
+              --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --repo "${{ github.repository }}" \
+              --title "$TAG" \
+              --generate-notes
+          fi
