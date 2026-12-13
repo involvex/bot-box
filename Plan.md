@@ -8,7 +8,7 @@
 
 ```text
 Rune Client (crates/app)
-  ↔ SSE/WS
+  ↔ POST /v1/chat/stream (SSE)
 Cloudflare Worker (packages/worker)
   ├── D1 (agents, providers, workspaces, tasks, messages, file meta, pairing)
   ├── SessionHub DO (live stream, client subscribers, runner socket)

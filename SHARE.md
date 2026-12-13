@@ -26,3 +26,13 @@ People who already run OpenCode on a machine and want a phone or desktop client 
 The Bot-Box runner can drive OpenCode as a workspace agent, not only as an OpenAI-compatible chat URL. It opens a session in the agent directory, sends the latest user message, and maps text, tool calls, and permission prompts back onto the Bot-Box event stream. With approval mode `allow`, permission prompts are accepted once. The OpenCode password stays on the runner.
 
 Repo: https://github.com/involvex/bot-box
+
+## Live chat stream
+
+### Audience
+Someone running the Bot-Box worker on their own machine who wants the desktop or Android shell to show the real stream.
+
+### Announcement
+Send in the Bot-Box shell now posts to the worker's `/v1/chat/stream` endpoint and appends SSE deltas, tool calls, and errors as they arrive. The client only talks to loopback or a private LAN address (`BOTBOX_WORKER_URL`, default `http://127.0.0.1:8787`). Start the worker, run the desktop app, and press Send.
+
+Repo: https://github.com/involvex/bot-box

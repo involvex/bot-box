@@ -2,8 +2,6 @@
 
 ## Now
 
-- [ ] Wire Rune client to live `/v1/chat/stream` (SSE)
-
 ## Later
 
 - [ ] Additional ACP/CLI adapters only when the compatible path is insufficient
@@ -13,6 +11,8 @@
 - [ ] Share file byte transfer: free announcement draft in SHARE.md
 - [ ] Reply to OpenCode permission prompts from the queue when approval mode is ask
 - [ ] Share OpenCode workspace agent: free announcement draft in SHARE.md
+- [ ] Editable prompt field in the Rune shell (Send currently uses the canned sentence when the prompt is empty)
+- [ ] Share live chat stream: free announcement draft in SHARE.md
 
 ## Done
 
@@ -24,3 +24,4 @@
 - [x] Pin `packageManager` to Bun 1.5.0 (+ matching `bun-types` canary)
 - [x] File byte transfer (not only metadata)
 - [x] OpenCode as full workspace agent (beyond local OpenAI gateway)
+- [x] Wire Rune client to live `/v1/chat/stream` (SSE)
