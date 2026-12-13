@@ -2,11 +2,13 @@
 
 mod marketplace;
 mod protocol;
+mod queue;
 mod stream;
 mod view;
 
 use rune::{AppSpec, TextEdit};
 
+pub use queue::QueueItem;
 pub use view::view;
 pub use view::TITLEBAR_H;
 
@@ -28,7 +30,7 @@ pub struct State {
     pub stream: String,
     pub prompt: TextEdit,
     pub queue_open: bool,
-    pub queue_items: Vec<String>,
+    pub queue_items: Vec<QueueItem>,
     pub runner_status: String,
     pub streaming: bool,
     pub worker_url: String,
@@ -90,13 +92,15 @@ pub fn init_state() -> State {
 
 fn setup(state: &mut State, waker: rune::Waker) {
     stream::install_waker(state, waker.clone());
-    marketplace::install_waker(waker);
+    marketplace::install_waker(waker.clone());
+    queue::install_waker(waker);
 }
 
 fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let a = stream::poll(state, now, tx);
     let b = marketplace::poll(state);
-    a || b
+    let c = queue::poll(state);
+    a || b || c
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -147,6 +151,25 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.queue_open);
         assert!(rt.find("queue-drawer").is_some());
+    }
+
+    #[test]
+    fn pending_queue_item_shows_approve_and_reject() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.state.queue_open = true;
+        rt.state.queue_items.push(QueueItem {
+            task_id: "perm_1".into(),
+            status: "pending".into(),
+            detail: "bash".into(),
+        });
+        rt.frame(0.0);
+        assert!(rt.find("queue-approve").is_some());
+        assert!(rt.find("queue-reject").is_some());
     }
 
     #[test]

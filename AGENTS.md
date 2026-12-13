@@ -55,6 +55,7 @@
 - Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin has no webview slot.
 - Marketplace v0: `GET/POST /v1/marketplace/listings…` clones an agent row from a D1 template; the Rune Market tab refreshes and installs over the same loopback/LAN worker URL. Plugins, skills, review queue, and team tunnels stay Later.
 - Prompt bar is `rune_kit::TextInput` bound to `State.prompt` (`TextEdit`). Send / Return refuse an empty prompt instead of inventing a canned sentence.
+- OpenCode ask mode: permission prompts become pending queue items; Approve/Reject hits `POST /v1/queues/:id/approve|reject`, the runner replies with `once`/`reject`.
 
 ## Current work
 

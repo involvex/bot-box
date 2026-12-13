@@ -23,7 +23,17 @@ Repo: https://github.com/involvex/bot-box
 People who already run OpenCode on a machine and want a phone or desktop client to talk to that workspace.
 
 ### Announcement
-The Bot-Box runner can drive OpenCode as a workspace agent, not only as an OpenAI-compatible chat URL. It opens a session in the agent directory, sends the latest user message, and maps text, tool calls, and permission prompts back onto the Bot-Box event stream. With approval mode `allow`, permission prompts are accepted once. The OpenCode password stays on the runner.
+The Bot-Box runner can drive OpenCode as a workspace agent, not only as an OpenAI-compatible chat URL. It opens a session in the agent directory, sends the latest user message, and maps text, tool calls, and permission prompts back onto the Bot-Box event stream. With approval mode `allow`, permission prompts are accepted once. With `ask`, they land in the queue until you Approve or Reject. The OpenCode password stays on the runner.
+
+Repo: https://github.com/involvex/bot-box
+
+## OpenCode ask replies
+
+### Audience
+Someone running Bot-Box against OpenCode with `BOTBOX_APPROVAL=ask` who needs to allow or deny tool permissions from the shell.
+
+### Announcement
+When OpenCode asks for a permission and the runner is in ask mode, Bot-Box parks the prompt in the task queue instead of auto-allowing it. Approve or Reject in the shell posts through the worker to the runner, which replies to OpenCode with `once` or `reject` so the turn can continue.
 
 Repo: https://github.com/involvex/bot-box
 
