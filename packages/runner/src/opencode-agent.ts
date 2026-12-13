@@ -7,6 +7,53 @@ export function openCodeServerRoot(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+
+function isPrivateIpv4(host: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return false;
+  const [a, b, c, d] = match.slice(1, 5).map((part) => Number(part));
+  if ([a, b, c, d].some((octet) => octet > 255)) return false;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+function isAllowedOpenCodeHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (LOOPBACK_HOSTS.has(host)) return true;
+  if (host.startsWith("169.254.") || host === "0.0.0.0") return false;
+  return isPrivateIpv4(host);
+}
+
+/** Reject untrusted hosts before the runner calls local OpenCode. */
+export function trustedOpenCodeOrigin(baseUrl: string): string {
+  const stripped = openCodeServerRoot(baseUrl.trim());
+  if (!stripped) throw new Error("invalid opencode base url");
+  let parsed: URL;
+  try {
+    parsed = new URL(stripped);
+  } catch {
+    throw new Error("invalid opencode base url");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("invalid opencode base url");
+  }
+  if (parsed.username || parsed.password) throw new Error("invalid opencode base url");
+  if (!isAllowedOpenCodeHost(parsed.hostname)) throw new Error("invalid opencode base url");
+  return parsed.origin;
+}
+
+function openCodeEndpoint(origin: string, pathname: string, params?: Record<string, string>): URL {
+  const url = new URL(pathname, origin);
+  if (url.origin !== origin) throw new Error("invalid opencode path");
+  if (params) {
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  }
+  return url;
+}
+
 export function latestUserText(messages: ChatMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
@@ -145,7 +192,7 @@ function authHeaders(password: string | undefined, extra?: Record<string, string
 
 async function postJson(
   fetchImpl: typeof fetch,
-  url: string,
+  url: URL,
   password: string | undefined,
   payload: unknown,
 ): Promise<Response> {
@@ -190,10 +237,23 @@ export async function streamOpenCodeWorkspace(opts: {
     return;
   }
 
-  const root = openCodeServerRoot(opts.baseUrl);
+  let origin: string;
+  try {
+    origin = trustedOpenCodeOrigin(opts.baseUrl);
+  } catch {
+    await opts.onEvent({
+      type: "error",
+      sessionId: opts.sessionId,
+      agentId: opts.agentId,
+      code: "invalid_base_url",
+      message: "opencode base url must target loopback or a private LAN host",
+    });
+    return;
+  }
+
   let openCodeSessionId = opts.sessions.get(opts.directory);
   if (!openCodeSessionId) {
-    const created = await postJson(fetchImpl, `${root}/api/session`, opts.password, {
+    const created = await postJson(fetchImpl, openCodeEndpoint(origin, "/api/session"), opts.password, {
       title: opts.agentId,
       location: { directory: opts.directory },
     });
@@ -222,24 +282,22 @@ export async function streamOpenCodeWorkspace(opts: {
     opts.sessions.set(opts.directory, openCodeSessionId);
   }
 
-  const eventUrl = new URL(`${root}/api/event`);
-  eventUrl.searchParams.set(
-    "types",
-    [
+  const eventUrl = openCodeEndpoint(origin, "/api/event", {
+    types: [
       "session.text.delta",
       "session.tool.called",
       "session.execution.completed",
       "session.execution.failed",
       "permission.asked",
     ].join(","),
-  );
+  });
   const eventResponsePromise = fetchImpl(eventUrl, {
     headers: authHeaders(opts.password, { accept: "text/event-stream" }),
   });
 
   const prompted = await postJson(
     fetchImpl,
-    `${root}/api/session/${openCodeSessionId}/prompt`,
+    openCodeEndpoint(origin, `/api/session/${openCodeSessionId}/prompt`),
     opts.password,
     { text },
   );
@@ -299,7 +357,10 @@ export async function streamOpenCodeWorkspace(opts: {
       if (interpreted.permissionRequestId && opts.approvalMode === "allow") {
         const reply = await postJson(
           fetchImpl,
-          `${root}/api/session/${openCodeSessionId}/permission/${interpreted.permissionRequestId}/reply`,
+          openCodeEndpoint(
+            origin,
+            `/api/session/${openCodeSessionId}/permission/${interpreted.permissionRequestId}/reply`,
+          ),
           opts.password,
           { decision: "once" },
         );

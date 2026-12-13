@@ -5,9 +5,22 @@ import {
   latestUserText,
   openCodeServerRoot,
   streamOpenCodeWorkspace,
+  trustedOpenCodeOrigin,
 } from "../src/opencode-agent.ts";
 
 const ctx = { sessionId: "box_1", agentId: "agent_1", openCodeSessionId: "ses_workspace" };
+
+describe("trustedOpenCodeOrigin", () => {
+  test("allows loopback and private LAN hosts", () => {
+    expect(trustedOpenCodeOrigin("http://127.0.0.1:4096/v1")).toBe("http://127.0.0.1:4096");
+    expect(trustedOpenCodeOrigin("http://192.168.1.50:4096")).toBe("http://192.168.1.50:4096");
+  });
+
+  test("rejects link-local and public hosts", () => {
+    expect(() => trustedOpenCodeOrigin("http://169.254.169.254/latest/meta-data/")).toThrow();
+    expect(() => trustedOpenCodeOrigin("https://example.com/v1")).toThrow();
+  });
+});
 
 describe("openCodeServerRoot", () => {
   test("strips a chat-gateway /v1 suffix", () => {
@@ -58,7 +71,7 @@ describe("streamOpenCodeWorkspace", () => {
     const sessions = new Map<string, string>();
 
     const fetchImpl: typeof fetch = async (input, init) => {
-      const url = String(input);
+      const url = input instanceof URL ? input.href : String(input);
       const body = init?.body instanceof Uint8Array ? init.body : undefined;
       calls.push({
         url,
