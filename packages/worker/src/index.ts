@@ -11,6 +11,12 @@ import {
   type QueueStatusEvent,
 } from "@botbox/protocol";
 import {
+  appendChatTurn,
+  CHAT_TURN_LIMIT_DEFAULT,
+  latestUserContent,
+  loadChatTurns,
+} from "./chat-turns.ts";
+import {
   filePutChunkFrames,
   persistFileMeta,
   planFileUpload,
@@ -1057,6 +1063,22 @@ export default {
       return stub.fetch(new Request("https://hub/ws/client", request as unknown as RequestInit));
     }
 
+    const turnsMatch = path.match(/^\/v1\/sessions\/([^/]+)\/turns$/);
+    if (turnsMatch && request.method === "GET") {
+      const sessionId = decodeURIComponent(turnsMatch[1] ?? "").trim();
+      if (!sessionId) {
+        return json({ error: "session_id_required" }, { status: 400 });
+      }
+      const limitRaw = url.searchParams.get("limit");
+      const limit = limitRaw ? Number(limitRaw) : CHAT_TURN_LIMIT_DEFAULT;
+      try {
+        const turns = await loadChatTurns(env.DB, sessionId, limit);
+        return json({ sessionId, turns });
+      } catch {
+        return json({ sessionId, turns: [] });
+      }
+    }
+
     if (path === "/v1/chat/stream" && request.method === "POST") {
       const body = (await request.json()) as ChatStreamRequest;
       let teamId: string;
@@ -1072,10 +1094,46 @@ export default {
       // Runner lives on the team hub; forward + broadcast there (not per-session DO).
       const stub = hubStub(env, teamId);
 
+      const userContent = latestUserContent(body.messages);
+      if (userContent) {
+        try {
+          await appendChatTurn(env.DB, {
+            sessionId,
+            agentId: body.agentId,
+            teamId,
+            role: "user",
+            content: userContent,
+          });
+        } catch {
+          /* D1 optional in unit tests */
+        }
+      }
+
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
+          let assistantText = "";
           const send = async (event: BotBoxEvent) => {
+            if (event.type === "delta" && typeof event.text === "string") {
+              assistantText += event.text;
+            }
+            if (event.type === "done" && assistantText) {
+              try {
+                await appendChatTurn(env.DB, {
+                  sessionId,
+                  agentId: body.agentId,
+                  teamId,
+                  role: "assistant",
+                  content: assistantText,
+                });
+              } catch {
+                /* D1 optional in unit tests */
+              }
+              assistantText = "";
+            }
+            if (event.type === "error") {
+              assistantText = "";
+            }
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
             try {
               await stub.fetch("https://hub/broadcast", {

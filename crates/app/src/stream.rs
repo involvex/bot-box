@@ -8,22 +8,31 @@ use std::time::Duration;
 use rune::{Tx, Waker};
 
 use crate::protocol::BotBoxEvent;
-use crate::State;
+use crate::{ChatTurn, State};
+
+pub const CHAT_HISTORY_LIMIT: usize = 40;
 
 struct Inbox {
     notes: Vec<LiveNote>,
     waker: Option<Waker>,
+    resume_busy: bool,
 }
 
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     notes: Vec::new(),
     waker: None,
+    resume_busy: false,
 });
 
 enum LiveNote {
     Event(BotBoxEvent),
     Failed(String),
     End,
+    Resumed {
+        session_id: String,
+        turns: Vec<ChatTurn>,
+    },
+    ResumeFailed(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +49,16 @@ pub fn install_waker(_state: &mut State, waker: Waker) {
 
 pub fn poll(state: &mut State, _now: f64, _tx: &mut Tx) -> bool {
     let notes = match INBOX.lock() {
-        Ok(mut inbox) => std::mem::take(&mut inbox.notes),
+        Ok(mut inbox) => {
+            let notes = std::mem::take(&mut inbox.notes);
+            if notes
+                .iter()
+                .any(|note| matches!(note, LiveNote::Resumed { .. } | LiveNote::ResumeFailed(_)))
+            {
+                inbox.resume_busy = false;
+            }
+            notes
+        }
         Err(_) => return false,
     };
     if notes.is_empty() {
@@ -54,6 +72,14 @@ pub fn poll(state: &mut State, _now: f64, _tx: &mut Tx) -> bool {
                 state.streaming = false;
             }
             LiveNote::End => state.streaming = false,
+            LiveNote::Resumed { session_id, turns } => {
+                if session_id == state.session_id {
+                    apply_resumed_turns(state, turns);
+                }
+            }
+            LiveNote::ResumeFailed(message) => {
+                push_line(state, &format!("resume: {message}"));
+            }
         }
     }
     true
@@ -75,7 +101,14 @@ pub fn begin_turn(state: &mut State) {
             return;
         }
     };
+    sync_session_id(state);
     state.streaming = true;
+    state.turn_assistant.clear();
+    state.chat_history.push(ChatTurn {
+        role: "user".into(),
+        content: prompt.clone(),
+    });
+    trim_chat_history(state);
     push_line(
         state,
         &format!("→ {} · streaming", State::provider_label(state.provider)),
@@ -90,14 +123,175 @@ pub fn chat_request_json(state: &State, prompt: &str) -> String {
         .get(state.agent_index)
         .map(|agent| agent.id.as_str())
         .unwrap_or("agent_1");
+    let session_id = if state.session_id.is_empty() {
+        format!("ses_{agent_id}")
+    } else {
+        state.session_id.clone()
+    };
+    let mut messages: Vec<serde_json::Value> = state
+        .chat_history
+        .iter()
+        .rev()
+        .take(CHAT_HISTORY_LIMIT)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(|turn| {
+            serde_json::json!({
+                "role": turn.role,
+                "content": turn.content,
+            })
+        })
+        .collect();
+    // Unit tests may call this without begin_turn having pushed the user turn yet.
+    let already_has_prompt = messages
+        .last()
+        .map(|msg| {
+            msg.get("role").and_then(|value| value.as_str()) == Some("user")
+                && msg.get("content").and_then(|value| value.as_str()) == Some(prompt)
+        })
+        .unwrap_or(false);
+    if !already_has_prompt {
+        messages.push(serde_json::json!({ "role": "user", "content": prompt }));
+        if messages.len() > CHAT_HISTORY_LIMIT {
+            let skip = messages.len() - CHAT_HISTORY_LIMIT;
+            messages = messages.into_iter().skip(skip).collect();
+        }
+    }
     serde_json::json!({
-        "sessionId": format!("ses_{agent_id}"),
+        "sessionId": session_id,
         "agentId": agent_id,
         "providerProfileId": provider_profile_id(state.provider),
         "teamId": state.team_id,
-        "messages": [{ "role": "user", "content": prompt }],
+        "messages": messages,
     })
     .to_string()
+}
+
+pub fn select_agent(state: &mut State, index: usize) {
+    if index >= state.agents.len() {
+        return;
+    }
+    state.agent_index = index;
+    state.screen = 0;
+    sync_session_id(state);
+    state.chat_history.clear();
+    state.turn_assistant.clear();
+    state.stream.clear();
+    state.streaming = false;
+    resume_session(state);
+}
+
+pub fn resume_session(state: &mut State) {
+    sync_session_id(state);
+    if resume_busy() {
+        return;
+    }
+    let endpoint = match parse_worker_url(&state.worker_url) {
+        Ok(endpoint) => endpoint,
+        Err(_) => return,
+    };
+    let session_id = state.session_id.clone();
+    set_resume_busy(true);
+    std::thread::spawn(move || {
+        let path = format!(
+            "/v1/sessions/{}/turns?limit={}",
+            url_encode(&session_id),
+            CHAT_HISTORY_LIMIT
+        );
+        match http_get_json(&endpoint, &path) {
+            Ok(raw) => match parse_turns_response(&raw) {
+                Ok(turns) => note(LiveNote::Resumed { session_id, turns }),
+                Err(err) => note(LiveNote::ResumeFailed(err)),
+            },
+            Err(err) => note(LiveNote::ResumeFailed(err)),
+        }
+    });
+}
+
+pub fn apply_resumed_turns(state: &mut State, turns: Vec<ChatTurn>) {
+    state.chat_history = turns;
+    trim_chat_history(state);
+    state.stream = render_history_stream(&state.chat_history);
+    state.turn_assistant.clear();
+}
+
+pub fn render_history_stream(turns: &[ChatTurn]) -> String {
+    let mut out = String::new();
+    for turn in turns {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        match turn.role.as_str() {
+            "user" => {
+                out.push_str("You: ");
+                out.push_str(&turn.content);
+                out.push('\n');
+            }
+            "assistant" => {
+                out.push_str(&turn.content);
+                if !turn.content.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            other => {
+                out.push('[');
+                out.push_str(other);
+                out.push_str("] ");
+                out.push_str(&turn.content);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+pub fn parse_turns_response(raw: &str) -> Result<Vec<ChatTurn>, String> {
+    #[derive(serde::Deserialize)]
+    struct TurnDto {
+        role: String,
+        content: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct TurnsResponse {
+        #[serde(default)]
+        turns: Vec<TurnDto>,
+    }
+    let body: TurnsResponse = serde_json::from_str(raw).map_err(|err| err.to_string())?;
+    Ok(body
+        .turns
+        .into_iter()
+        .map(|turn| ChatTurn {
+            role: turn.role,
+            content: turn.content,
+        })
+        .collect())
+}
+
+fn sync_session_id(state: &mut State) {
+    let agent_id = state
+        .agents
+        .get(state.agent_index)
+        .map(|agent| agent.id.as_str())
+        .unwrap_or("agent_1");
+    state.session_id = format!("ses_{agent_id}");
+}
+
+fn trim_chat_history(state: &mut State) {
+    if state.chat_history.len() > CHAT_HISTORY_LIMIT {
+        let skip = state.chat_history.len() - CHAT_HISTORY_LIMIT;
+        state.chat_history.drain(..skip);
+    }
+}
+
+fn resume_busy() -> bool {
+    INBOX.lock().map(|inbox| inbox.resume_busy).unwrap_or(true)
+}
+
+fn set_resume_busy(busy: bool) {
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.resume_busy = busy;
+    }
 }
 
 pub fn provider_profile_id(index: usize) -> &'static str {
@@ -153,13 +347,24 @@ fn allowed_host(host: &str) -> bool {
 
 pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
     match event {
-        BotBoxEvent::Delta { text, .. } => state.stream.push_str(text),
+        BotBoxEvent::Delta { text, .. } => {
+            state.turn_assistant.push_str(text);
+            state.stream.push_str(text);
+        }
         BotBoxEvent::ToolCall { name, .. } => push_line(state, &format!("[{name}]")),
         BotBoxEvent::Error { code, message, .. } => {
+            state.turn_assistant.clear();
             push_line(state, &format!("error {code}: {message}"));
             state.streaming = false;
         }
         BotBoxEvent::Done { .. } => {
+            if !state.turn_assistant.is_empty() {
+                state.chat_history.push(ChatTurn {
+                    role: "assistant".into(),
+                    content: std::mem::take(&mut state.turn_assistant),
+                });
+                trim_chat_history(state);
+            }
             if !state.stream.ends_with('\n') {
                 state.stream.push('\n');
             }
@@ -292,6 +497,84 @@ fn push_line(state: &mut State, line: &str) {
     }
     state.stream.push_str(line);
     state.stream.push('\n');
+}
+
+fn url_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+fn http_get_json(endpoint: &WorkerEndpoint, path: &str) -> Result<String, String> {
+    let addr = format!("{}:{}", endpoint.host, endpoint.port);
+    let mut targets = addr.to_socket_addrs().map_err(|err| err.to_string())?;
+    let target = targets.next().ok_or("worker address did not resolve")?;
+    let mut stream = TcpStream::connect_timeout(&target, Duration::from_secs(3))
+        .map_err(|err| err.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .map_err(|err| err.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(|err| err.to_string())?;
+
+    let host_header = format!("{}:{}", endpoint.host, endpoint.port);
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|err| err.to_string())?;
+
+    let mut raw = Vec::new();
+    loop {
+        let mut buf = [0u8; 4096];
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&buf[..n]),
+            Err(err)
+                if err.kind() == std::io::ErrorKind::WouldBlock
+                    || err.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                break;
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+        if raw.len() > 2_000_000 {
+            return Err("turns response too large".into());
+        }
+    }
+
+    let header_end = find_header_end(&raw).ok_or("missing response headers")?;
+    let headers = std::str::from_utf8(&raw[..header_end]).map_err(|err| err.to_string())?;
+    let status_line = headers.lines().next().unwrap_or("");
+    let status_ok = status_line.contains(" 200 ") || status_line.ends_with(" 200");
+    if !status_ok {
+        return Err(format!("worker HTTP {status_line}"));
+    }
+    let mut body = raw[header_end + 4..].to_vec();
+    if headers.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        let mut decoded = Vec::new();
+        loop {
+            let (piece, done) = drain_chunked(&mut body)?;
+            decoded.extend_from_slice(&piece);
+            if done {
+                break;
+            }
+            if body.is_empty() {
+                break;
+            }
+        }
+        return String::from_utf8(decoded).map_err(|err| err.to_string());
+    }
+    String::from_utf8(body).map_err(|err| err.to_string())
 }
 
 fn note(item: LiveNote) {
@@ -492,6 +775,7 @@ mod tests {
         let mut state = State::default();
         state.provider = 4;
         state.agent_index = 1;
+        sync_session_id(&mut state);
         let raw = chat_request_json(&state, "hello");
         let probe: StreamRequestProbe = serde_json::from_str(&raw).unwrap();
         assert_eq!(probe.provider_profile_id, "profile_opencode-local");
@@ -511,5 +795,89 @@ mod tests {
         assert!(!state.streaming);
         assert!(state.prompt.text.is_empty());
         assert!(state.stream.contains("error prompt"));
+    }
+
+    #[test]
+    fn second_send_includes_prior_turn_messages() {
+        #[derive(Deserialize)]
+        struct MessageProbe {
+            role: String,
+            content: String,
+        }
+        #[derive(Deserialize)]
+        struct RequestProbe {
+            #[serde(rename = "sessionId")]
+            session_id: String,
+            messages: Vec<MessageProbe>,
+        }
+
+        let mut state = State::default();
+        state.chat_history = vec![
+            ChatTurn {
+                role: "user".into(),
+                content: "first".into(),
+            },
+            ChatTurn {
+                role: "assistant".into(),
+                content: "ack".into(),
+            },
+        ];
+        let raw = chat_request_json(&state, "second");
+        let probe: RequestProbe = serde_json::from_str(&raw).unwrap();
+        assert_eq!(probe.session_id, "ses_agent_1");
+        assert_eq!(probe.messages.len(), 3);
+        assert_eq!(probe.messages[0].role, "user");
+        assert_eq!(probe.messages[0].content, "first");
+        assert_eq!(probe.messages[1].role, "assistant");
+        assert_eq!(probe.messages[1].content, "ack");
+        assert_eq!(probe.messages[2].role, "user");
+        assert_eq!(probe.messages[2].content, "second");
+    }
+
+    #[test]
+    fn resume_helper_rebuilds_history_and_stream() {
+        let mut state = State::default();
+        apply_resumed_turns(
+            &mut state,
+            vec![
+                ChatTurn {
+                    role: "user".into(),
+                    content: "hi".into(),
+                },
+                ChatTurn {
+                    role: "assistant".into(),
+                    content: "hello".into(),
+                },
+            ],
+        );
+        assert_eq!(state.chat_history.len(), 2);
+        assert!(state.stream.contains("You: hi"));
+        assert!(state.stream.contains("hello"));
+    }
+
+    #[test]
+    fn done_commits_assistant_into_history() {
+        let mut state = State::default();
+        state.streaming = true;
+        state.chat_history.push(ChatTurn {
+            role: "user".into(),
+            content: "hi".into(),
+        });
+        apply_event(
+            &mut state,
+            &serde_json::from_str(r#"{"type":"delta","sessionId":"s","agentId":"agent_1","text":"Yo"}"#)
+                .unwrap(),
+        );
+        apply_event(
+            &mut state,
+            &serde_json::from_str(
+                r#"{"type":"done","sessionId":"s","agentId":"agent_1","finishReason":"stop"}"#,
+            )
+            .unwrap(),
+        );
+        assert_eq!(state.chat_history.len(), 2);
+        assert_eq!(state.chat_history[1].role, "assistant");
+        assert_eq!(state.chat_history[1].content, "Yo");
+        assert!(state.turn_assistant.is_empty());
     }
 }

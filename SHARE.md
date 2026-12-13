@@ -235,3 +235,15 @@ Someone who needs to drop a small text file into a runner workspace from the she
 The Files tab can Put a UTF-8 text file into the current folder (sync `POST /v1/workspace/files`, ≤512 KiB). The same RPC powers `botbox files put --agent … --name … --data …` (and `--sync` / `--file`). Larger transfers still use chunked `POST /v1/files`. `bun run smoke` now covers put → list → read after the runner connects.
 
 Repo: https://github.com/involvex/bot-box
+
+## Persist chat turns + resume
+
+### Audience
+
+People running the hybrid Bot-Box shell who want multi-turn chat to survive a restart without pasting context again.
+
+### Announcement
+
+Chat turns now persist in D1 (`chat_turns`) keyed by `sessionId`. The worker appends the user message on `POST /v1/chat/stream` and the assistant text on `done` (cloud SSE or runner hub). `GET /v1/sessions/:sessionId/turns` returns the last N turns. The Rune shell replays that history into `messages` on the next send and reloads it on startup / agent switch so a restart restores the conversation.
+
+Repo: https://github.com/involvex/bot-box

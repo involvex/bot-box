@@ -1,4 +1,5 @@
 import type { BotBoxEvent } from "@botbox/protocol";
+import { appendChatTurn } from "./chat-turns.ts";
 import { persistFileMeta, runnerFramesForForward } from "./files.ts";
 
 export type Env = {
@@ -20,12 +21,19 @@ type PendingRpc = {
   timer: ReturnType<typeof setTimeout>;
 };
 
+type AssistantBuffer = {
+  agentId: string;
+  teamId: string;
+  text: string;
+};
+
 /** Live fan-out for client SSE/WS and the outbound runner socket. */
 export class SessionHub implements DurableObject {
   private clients = new Set<ClientSocket>();
   private runner: ClientSocket | null = null;
   private runnerId = "runner_default";
   private pendingRpc = new Map<string, PendingRpc>();
+  private assistantBuffers = new Map<string, AssistantBuffer>();
 
   constructor(
     private readonly state: DurableObjectState,
@@ -159,6 +167,7 @@ export class SessionHub implements DurableObject {
         if (event.type === "file_meta") {
           this.state.waitUntil(persistFileMeta(this.env.DB, event).catch(() => {}));
         }
+        this.trackAssistantTurn(event);
         this.broadcast(event);
       } catch {
         /* ignore malformed runner frames */
@@ -188,6 +197,44 @@ export class SessionHub implements DurableObject {
       } catch {
         this.clients.delete(client);
       }
+    }
+  }
+
+  private trackAssistantTurn(event: BotBoxEvent) {
+    if (event.type === "delta") {
+      const sessionId = event.sessionId;
+      if (!sessionId) return;
+      const existing = this.assistantBuffers.get(sessionId);
+      if (existing) {
+        existing.text += event.text ?? "";
+        return;
+      }
+      this.assistantBuffers.set(sessionId, {
+        agentId: event.agentId,
+        teamId: "global",
+        text: event.text ?? "",
+      });
+      return;
+    }
+    if (event.type === "done") {
+      const sessionId = event.sessionId;
+      const buf = sessionId ? this.assistantBuffers.get(sessionId) : undefined;
+      if (sessionId) this.assistantBuffers.delete(sessionId);
+      if (!sessionId || !buf?.text) return;
+      this.state.waitUntil(
+        appendChatTurn(this.env.DB, {
+          sessionId,
+          agentId: buf.agentId || event.agentId,
+          teamId: buf.teamId,
+          role: "assistant",
+          content: buf.text,
+        }).catch(() => {}),
+      );
+      return;
+    }
+    if (event.type === "error") {
+      const sessionId = event.sessionId;
+      if (sessionId) this.assistantBuffers.delete(sessionId);
     }
   }
 }

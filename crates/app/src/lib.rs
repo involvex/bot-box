@@ -23,6 +23,12 @@ pub struct AgentEntry {
     pub label: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatTurn {
+    pub role: String,
+    pub content: String,
+}
+
 pub struct State {
     /// Selected agent in `agents`.
     pub agent_index: usize,
@@ -31,6 +37,12 @@ pub struct State {
     pub provider: usize,
     pub stream: String,
     pub prompt: TextEdit,
+    /// Stable chat session id for the selected agent (`ses_{agentId}`).
+    pub session_id: String,
+    /// Persisted/replayed chat turns for the current session.
+    pub chat_history: Vec<ChatTurn>,
+    /// Assistant text accumulated for the in-flight turn.
+    pub turn_assistant: String,
     pub queue_open: bool,
     pub queue_items: Vec<QueueItem>,
     pub runner_status: String,
@@ -70,6 +82,9 @@ impl Default for State {
             provider: 0,
             stream: String::new(),
             prompt: TextEdit::new(""),
+            session_id: "ses_agent_1".into(),
+            chat_history: Vec::new(),
+            turn_assistant: String::new(),
             queue_open: false,
             queue_items: Vec::new(),
             runner_status: "disconnected".into(),
@@ -171,6 +186,7 @@ fn setup(state: &mut State, waker: rune::Waker) {
     queue::install_waker(waker.clone());
     teams::install_waker(waker.clone());
     files::install_waker(waker);
+    stream::resume_session(state);
 }
 
 fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
