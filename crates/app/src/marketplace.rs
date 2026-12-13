@@ -24,6 +24,14 @@ impl MarketListing {
     pub fn is_plugin(&self) -> bool {
         self.category == "plugins"
     }
+
+    pub fn is_skill(&self) -> bool {
+        self.category == "skills"
+    }
+
+    pub fn needs_agent_target(&self) -> bool {
+        self.is_plugin() || self.is_skill()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +43,13 @@ pub struct InstalledAgent {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstalledPlugin {
+    pub slug: String,
+    pub label: String,
+    pub agent_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledSkill {
     pub slug: String,
     pub label: String,
     pub agent_id: String,
@@ -61,6 +76,8 @@ struct InstallResponse {
     agent: Option<InstallAgentDto>,
     #[serde(default)]
     plugin: Option<InstallPluginDto>,
+    #[serde(default)]
+    skill: Option<InstallSkillDto>,
 }
 
 #[derive(Deserialize)]
@@ -79,10 +96,19 @@ struct InstallPluginDto {
     agent_id: String,
 }
 
+#[derive(Deserialize)]
+struct InstallSkillDto {
+    slug: String,
+    label: String,
+    #[serde(rename = "agentId")]
+    agent_id: String,
+}
+
 enum MarketNote {
     Listings(Vec<MarketListing>),
     Installed(InstalledAgent),
     PluginInstalled(InstalledPlugin),
+    SkillInstalled(InstalledSkill),
     Failed(String),
 }
 
@@ -114,6 +140,7 @@ pub fn poll(state: &mut State) -> bool {
                     MarketNote::Listings(_)
                         | MarketNote::Installed(_)
                         | MarketNote::PluginInstalled(_)
+                        | MarketNote::SkillInstalled(_)
                         | MarketNote::Failed(_)
                 )
             }) {
@@ -161,6 +188,13 @@ pub fn poll(state: &mut State) -> bool {
                 state.stream.push_str(&format!(
                     "\nmarketplace plugin {} installed on {} (.opencode/plugins/{})\n",
                     plugin.label, plugin.agent_id, plugin.slug
+                ));
+            }
+            MarketNote::SkillInstalled(skill) => {
+                state.market_status = format!("Skill {} → {}", skill.label, skill.agent_id);
+                state.stream.push_str(&format!(
+                    "\nmarketplace skill {} installed on {} (.opencode/skills/{})\n",
+                    skill.label, skill.agent_id, skill.slug
                 ));
             }
             MarketNote::Failed(message) => {
@@ -226,7 +260,7 @@ pub fn install(state: &mut State, listing_id: String) {
         .iter()
         .find(|row| row.id == listing_id)
         .cloned();
-    let body = if listing.as_ref().is_some_and(|row| row.is_plugin()) {
+    let body = if listing.as_ref().is_some_and(|row| row.needs_agent_target()) {
         let agent = match state.agents.get(state.agent_index) {
             Some(agent) => agent,
             None => {
@@ -253,6 +287,12 @@ pub fn install(state: &mut State, listing_id: String) {
                             slug: plugin.slug,
                             label: plugin.label,
                             agent_id: plugin.agent_id,
+                        }));
+                    } else if let Some(skill) = body.skill {
+                        note(MarketNote::SkillInstalled(InstalledSkill {
+                            slug: skill.slug,
+                            label: skill.label,
+                            agent_id: skill.agent_id,
                         }));
                     } else if let Some(agent) = body.agent {
                         note(MarketNote::Installed(InstalledAgent {

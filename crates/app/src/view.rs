@@ -118,10 +118,12 @@ fn market_listing_card(
     let listing_id = listing.id.clone();
     let kind = if listing.is_plugin() {
         "Plugin"
+    } else if listing.is_skill() {
+        "Skill"
     } else {
         "Agent"
     };
-    let install_hint = if listing.is_plugin() {
+    let install_hint = if listing.needs_agent_target() {
         format!("→ {agent_label}")
     } else {
         listing.slug.clone()
@@ -436,7 +438,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(text("Marketplace").font(FONT_MD).color(k.c.text_base))
         .child(
             text(
-                "Agents clone a template. Plugins write into .opencode/plugins on the selected agent runner workspace.",
+                "Agents clone a template. Plugins and skills write into .opencode on the selected agent runner workspace.",
             )
             .font(FONT_UI)
             .color(k.c.text_muted),

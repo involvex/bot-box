@@ -1,14 +1,20 @@
-/** Marketplace: agent templates + OpenCode-style plugins written into the runner workspace. */
+/** Marketplace: agent templates + OpenCode plugins/skills written into the runner workspace. */
 
 import type {
   MarketplaceListing,
-  MarketplacePluginFile,
+  MarketplacePackageFile,
   MarketplacePluginInstallResult,
+  MarketplaceSkillInstallResult,
   MarketplaceInstallResult,
 } from "@botbox/protocol";
 import { assertAgentId, assertWorkspaceRelative } from "@botbox/protocol";
 
-export type { MarketplaceListing, MarketplacePluginInstallResult, MarketplaceInstallResult };
+export type {
+  MarketplaceListing,
+  MarketplacePluginInstallResult,
+  MarketplaceSkillInstallResult,
+  MarketplaceInstallResult,
+};
 
 const CITE_PLUGIN_INDEX = `import { Plugin } from "@opencode/plugin";
 
@@ -38,6 +44,30 @@ export default Plugin.define({
     });
   },
 });
+`;
+
+const WORKSPACE_NOTES_SKILL = `---
+name: Workspace notes
+description: Keep a short running notes file inside the agent workspace and prefer citations from it.
+---
+
+## Workflow
+
+1. Read or create \`notes.md\` in the agent workspace.
+2. Append short dated bullets; do not invent sources.
+3. Prefer citing paths that already exist in the workspace.
+`;
+
+const QUEUE_CHECKLIST_SKILL = `---
+name: Queue checklist
+description: Draft shell-safe checklists and route risky steps through the Bot-Box approval queue.
+---
+
+## Workflow
+
+1. List the steps as a checklist before running anything risky.
+2. Never invent credentials or paste secret values into the prompt.
+3. For shell, edits outside the workspace, or network calls, wait for an approval-queue decision.
 `;
 
 export const SEED_LISTINGS: MarketplaceListing[] = [
@@ -95,20 +125,44 @@ export const SEED_LISTINGS: MarketplaceListing[] = [
     ],
     createdAt: "2026-01-01T00:00:00.000Z",
   },
+  {
+    id: "listing_skill_notes",
+    slug: "workspace-notes",
+    title: "Workspace notes",
+    summary: "OpenCode skill that keeps a short notes file in the agent workspace.",
+    category: "skills",
+    files: [
+      { path: "SKILL.md", content: WORKSPACE_NOTES_SKILL },
+      {
+        path: "references/policy.md",
+        content: "# Notes policy\n\nKeep bullets short. Cite workspace paths only.\n",
+      },
+    ],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "listing_skill_queue",
+    slug: "queue-checklist",
+    title: "Queue checklist",
+    summary: "OpenCode skill for drafting checklists and waiting on the approval queue.",
+    category: "skills",
+    files: [{ path: "SKILL.md", content: QUEUE_CHECKLIST_SKILL }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
 ];
 
-function parseFilesJson(raw: unknown): MarketplacePluginFile[] {
+function parseFilesJson(raw: unknown): MarketplacePackageFile[] {
   if (typeof raw !== "string" || !raw.trim()) return [];
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter(
-        (item): item is MarketplacePluginFile =>
+        (item): item is MarketplacePackageFile =>
           !!item &&
           typeof item === "object" &&
-          typeof (item as MarketplacePluginFile).path === "string" &&
-          typeof (item as MarketplacePluginFile).content === "string",
+          typeof (item as MarketplacePackageFile).path === "string" &&
+          typeof (item as MarketplacePackageFile).content === "string",
       )
       .map((item) => ({ path: item.path, content: item.content }));
   } catch {
@@ -129,6 +183,13 @@ export function listingFromRow(row: Record<string, unknown>): MarketplaceListing
     return {
       ...base,
       category: "plugins",
+      files: parseFilesJson(row.filesJson ?? row.files_json ?? "[]"),
+    };
+  }
+  if (category === "skills") {
+    return {
+      ...base,
+      category: "skills",
       files: parseFilesJson(row.filesJson ?? row.files_json ?? "[]"),
     };
   }
@@ -185,6 +246,16 @@ export function pluginWorkspacePaths(
   });
 }
 
+/** Workspace-relative paths written under `.opencode/skills/<slug>/`. */
+export function skillWorkspacePaths(
+  listing: Extract<MarketplaceListing, { category: "skills" }>,
+): string[] {
+  return listing.files.map((file) => {
+    const rel = assertWorkspaceRelative(file.path);
+    return assertWorkspaceRelative(`.opencode/skills/${listing.slug}/${rel}`);
+  });
+}
+
 export function planPluginInstall(
   listing: MarketplaceListing,
   agentId: string,
@@ -206,6 +277,27 @@ export function planPluginInstall(
   };
 }
 
+export function planSkillInstall(
+  listing: MarketplaceListing,
+  agentId: string,
+): MarketplaceSkillInstallResult {
+  if (listing.category !== "skills") {
+    throw new Error("not a skill listing");
+  }
+  const id = assertAgentId(agentId);
+  const paths = skillWorkspacePaths(listing);
+  return {
+    listingId: listing.id,
+    skill: {
+      id: listing.id,
+      slug: listing.slug,
+      label: listing.title,
+      agentId: id,
+      paths,
+    },
+  };
+}
+
 export function pluginInstallForwardBody(
   listing: Extract<MarketplaceListing, { category: "plugins" }>,
   agentId: string,
@@ -213,7 +305,7 @@ export function pluginInstallForwardBody(
   kind: "plugin_install";
   agentId: string;
   slug: string;
-  files: MarketplacePluginFile[];
+  files: MarketplacePackageFile[];
 } {
   const id = assertAgentId(agentId);
   for (const file of listing.files) {
@@ -227,8 +319,29 @@ export function pluginInstallForwardBody(
   };
 }
 
+export function skillInstallForwardBody(
+  listing: Extract<MarketplaceListing, { category: "skills" }>,
+  agentId: string,
+): {
+  kind: "skill_install";
+  agentId: string;
+  slug: string;
+  files: MarketplacePackageFile[];
+} {
+  const id = assertAgentId(agentId);
+  for (const file of listing.files) {
+    assertWorkspaceRelative(file.path);
+  }
+  return {
+    kind: "skill_install",
+    agentId: id,
+    slug: listing.slug,
+    files: listing.files,
+  };
+}
+
 export function seedBindValues(listing: MarketplaceListing): unknown[] {
-  if (listing.category === "plugins") {
+  if (listing.category === "plugins" || listing.category === "skills") {
     return [
       listing.id,
       listing.slug,

@@ -77,6 +77,16 @@ Marketplace plugins are live. Pick an agent, open Market, and Install on a plugi
 
 Repo: https://github.com/involvex/bot-box
 
+## Marketplace skills
+
+### Audience
+Someone running Bot-Box with a self-host runner who wants OpenCode skills from the Market tab.
+
+### Announcement
+Marketplace skills are live. Pick an agent, open Market, and Install on a skill listing. The worker forwards a `skill_install` to the runner, which writes the pack under `.opencode/skills/<slug>/` (with `SKILL.md`) in that agent’s workspace so OpenCode can discover it. Plugins still land under `.opencode/plugins/`. A review queue for community submissions is still Later.
+
+Repo: https://github.com/involvex/bot-box
+
 ## Editable prompt
 
 ### Audience

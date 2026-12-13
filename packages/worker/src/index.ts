@@ -15,8 +15,10 @@ import {
   installFromListing,
   listingFromRow,
   planPluginInstall,
+  planSkillInstall,
   pluginInstallForwardBody,
   seedBindValues,
+  skillInstallForwardBody,
   type MarketplaceListing,
 } from "./marketplace.ts";
 import { streamOpenAiCompatible } from "./openai-compat.ts";
@@ -422,13 +424,46 @@ export default {
       if (!listing) return json({ error: "not_found" }, { status: 404 });
       const body = (await request.json().catch(() => ({}))) as { agentId?: string };
 
-      if (listing.category === "plugins") {
+      if (listing.category === "plugins" || listing.category === "skills") {
         let agentId = body.agentId ?? "";
         try {
           agentId = assertAgentId(agentId);
         } catch {
           return json({ error: "agent_id_required" }, { status: 400 });
         }
+        if (listing.category === "skills") {
+          let installed;
+          try {
+            installed = planSkillInstall(listing, agentId);
+          } catch (err) {
+            return json(
+              { error: err instanceof Error ? err.message : "install_failed" },
+              { status: 400 },
+            );
+          }
+          try {
+            const forward = await hubStub(env, "global").fetch("https://hub/runner/forward", {
+              method: "POST",
+              body: JSON.stringify(skillInstallForwardBody(listing, agentId)),
+            });
+            if (!forward.ok) return json({ error: "runner_unavailable" }, { status: 503 });
+          } catch {
+            return json({ error: "runner_unavailable" }, { status: 503 });
+          }
+          const now = new Date().toISOString();
+          try {
+            await env.DB.prepare(
+              `INSERT OR REPLACE INTO agent_skills (agent_id, listing_id, slug, installed_at)
+               VALUES (?, ?, ?, ?)`,
+            )
+              .bind(agentId, listing.id, listing.slug, now)
+              .run();
+          } catch {
+            /* ok in tests without D1 */
+          }
+          return json(installed, { status: 201 });
+        }
+
         let installed;
         try {
           installed = planPluginInstall(listing, agentId);
