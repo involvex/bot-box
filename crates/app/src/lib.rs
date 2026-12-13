@@ -4,6 +4,7 @@ mod marketplace;
 mod protocol;
 mod queue;
 mod stream;
+mod teams;
 mod view;
 
 use rune::{AppSpec, TextEdit};
@@ -43,6 +44,9 @@ pub struct State {
     pub market_submit_title: TextEdit,
     pub market_submit_summary: TextEdit,
     pub market_submit_body: TextEdit,
+    pub team_id: String,
+    pub teams: Vec<teams::TeamEntry>,
+    pub team_status: String,
 }
 
 impl Default for State {
@@ -75,6 +79,12 @@ impl Default for State {
             market_submit_title: TextEdit::new(""),
             market_submit_summary: TextEdit::new(""),
             market_submit_body: TextEdit::new(""),
+            team_id: "global".into(),
+            teams: vec![teams::TeamEntry {
+                id: "global".into(),
+                label: "Global".into(),
+            }],
+            team_status: "Select a team tunnel".into(),
         }
     }
 }
@@ -122,14 +132,16 @@ pub fn init_state() -> State {
 fn setup(state: &mut State, waker: rune::Waker) {
     stream::install_waker(state, waker.clone());
     marketplace::install_waker(waker.clone());
-    queue::install_waker(waker);
+    queue::install_waker(waker.clone());
+    teams::install_waker(waker);
 }
 
 fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let a = stream::poll(state, now, tx);
     let b = marketplace::poll(state);
     let c = queue::poll(state);
-    a || b || c
+    let d = teams::poll(state);
+    a || b || c || d
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -354,6 +366,21 @@ mod tests {
         assert!(rt.find("market-pending-0").is_some());
         assert!(rt.find("market-approve-0").is_some());
         assert!(rt.find("market-reject-0").is_some());
+    }
+
+    #[test]
+    fn toolbar_shows_team_strip() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("team-strip").is_some());
+        assert!(rt.find("team-chip-0").is_some());
+        assert!(rt.find("team-refresh").is_some());
+        assert_eq!(rt.state.team_id, "global");
     }
 }
 

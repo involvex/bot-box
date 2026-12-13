@@ -582,6 +582,7 @@ pub fn install(state: &mut State, listing_id: String) {
         .iter()
         .find(|row| row.id == listing_id)
         .cloned();
+    let team_id = state.team_id.clone();
     let body = if listing.as_ref().is_some_and(|row| row.needs_agent_target()) {
         let agent = match state.agents.get(state.agent_index) {
             Some(agent) => agent,
@@ -590,9 +591,12 @@ pub fn install(state: &mut State, listing_id: String) {
                 return;
             }
         };
-        format!(r#"{{"agentId":"{}"}}"#, agent.id)
+        format!(
+            r#"{{"agentId":"{}","teamId":"{}"}}"#,
+            agent.id, team_id
+        )
     } else {
-        "{}".into()
+        format!(r#"{{"teamId":"{team_id}"}}"#)
     };
     set_busy(true);
     state.market_status = "Installing…".into();

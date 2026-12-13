@@ -266,6 +266,38 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .child(text(runner_label).font(FONT_UI).color(k.c.text_muted));
 
+    let mut team_strip = row().key("team-strip").gap(8.0).center_y();
+    for (index, team) in s.teams.iter().enumerate() {
+        let selected = s.team_id == team.id;
+        let team_id = team.id.clone();
+        team_strip = team_strip.child(
+            row()
+                .key(format!("team-chip-{index}"))
+                .h(28.0)
+                .px(10.0)
+                .center_y()
+                .radius(RADIUS)
+                .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+                .border(1.0, k.c.border_muted)
+                .on_press(move |st: &mut State| st.team_id = team_id.clone())
+                .child(
+                    text(team.label.clone())
+                        .font(FONT_UI)
+                        .color(if selected {
+                            k.c.text_inverse
+                        } else {
+                            k.c.text_base
+                        }),
+                ),
+        );
+    }
+    team_strip = team_strip.child(
+        Button::new(if compact { "Teams" } else { "Refresh teams" })
+            .on_press(|st: &mut State| crate::teams::refresh(st))
+            .build(&k)
+            .key("team-refresh"),
+    );
+
     let queue_toggle = Button::new(if compact {
         if s.queue_open { "Hide" } else { "Queue" }
     } else if s.queue_open {
@@ -312,6 +344,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .child(spacer())
                     .child(runner_badge),
             )
+            .child(team_strip)
             .child(
                 row()
                     .w_full()
@@ -322,20 +355,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             )
     } else {
         row()
-        .key("toolbar")
-        .w_full()
-        .h(TOOLBAR_H)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .fill(k.c.bg_deep)
-        .children((!caption).then(|| {
-            text(crate::TITLE).font(FONT_MD).color(k.c.text_base)
-        }))
-        .child(spacer())
-        .child(runner_badge)
-        .child(queue_toggle)
-        .child(send)
+            .key("toolbar")
+            .w_full()
+            .h(TOOLBAR_H)
+            .px(12.0)
+            .gap(8.0)
+            .center_y()
+            .fill(k.c.bg_deep)
+            .children((!caption).then(|| {
+                text(crate::TITLE).font(FONT_MD).color(k.c.text_base)
+            }))
+            .child(spacer())
+            .child(team_strip)
+            .child(runner_badge)
+            .child(queue_toggle)
+            .child(send)
     };
 
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);

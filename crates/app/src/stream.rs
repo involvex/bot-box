@@ -94,6 +94,7 @@ pub fn chat_request_json(state: &State, prompt: &str) -> String {
         "sessionId": format!("ses_{agent_id}"),
         "agentId": agent_id,
         "providerProfileId": provider_profile_id(state.provider),
+        "teamId": state.team_id,
         "messages": [{ "role": "user", "content": prompt }],
     })
     .to_string()
@@ -420,11 +421,13 @@ mod tests {
 
     #[derive(Deserialize)]
     struct StreamRequestProbe {
-    #[serde(rename = "providerProfileId")]
-    provider_profile_id: String,
-    #[serde(rename = "agentId")]
-    agent_id: String,
-}
+        #[serde(rename = "providerProfileId")]
+        provider_profile_id: String,
+        #[serde(rename = "teamId")]
+        team_id: String,
+        #[serde(rename = "agentId")]
+        agent_id: String,
+    }
 
     #[test]
     fn worker_url_allows_loopback_and_rejects_public_hosts() {
@@ -492,6 +495,7 @@ mod tests {
         let probe: StreamRequestProbe = serde_json::from_str(&raw).unwrap();
         assert_eq!(probe.provider_profile_id, "profile_opencode-local");
         assert_eq!(probe.agent_id, "agent_2");
+        assert_eq!(probe.team_id, "global");
     }
 
     #[test]

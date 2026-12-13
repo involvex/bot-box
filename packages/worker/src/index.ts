@@ -1,5 +1,6 @@
 import {
   assertAgentId,
+  assertTeamId,
   assertWorkspaceRelative,
   getPreset,
   isMarketplaceSubmitRequest,
@@ -36,6 +37,17 @@ import {
 } from "./marketplace.ts";
 import { streamOpenAiCompatible } from "./openai-compat.ts";
 import { SessionHub, type Env } from "./session-hub.ts";
+import {
+  createTeam,
+  findMemoryTeam,
+  joinTokenMatches,
+  listMemoryTeams,
+  rememberTeam,
+  resolveTeamId,
+  rotateTeamToken,
+  teamFromRow,
+  type Team,
+} from "./teams.ts";
 
 export { SessionHub };
 export type { Env };
@@ -50,9 +62,72 @@ function json(data: unknown, init: ResponseInit = {}): Response {
   });
 }
 
-function hubStub(env: Env, sessionId: string) {
-  const id = env.SESSION_HUB.idFromName(sessionId);
+function hubStub(env: Env, hubName: string) {
+  const id = env.SESSION_HUB.idFromName(hubName);
   return env.SESSION_HUB.get(id);
+}
+
+function bearerToken(request: Request): string {
+  return request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
+}
+
+async function listTeams(env: Env): Promise<Team[]> {
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT id, label, join_token as joinToken, created_at as createdAt
+       FROM teams ORDER BY label`,
+    ).all();
+    if (results && results.length > 0) {
+      return results.map((row) => teamFromRow(row as Record<string, unknown>));
+    }
+  } catch {
+    /* D1 unbound */
+  }
+  return listMemoryTeams();
+}
+
+async function getTeam(env: Env, id: string): Promise<Team | null> {
+  const teamId = assertTeamId(id);
+  try {
+    const row = await env.DB.prepare(
+      `SELECT id, label, join_token as joinToken, created_at as createdAt
+       FROM teams WHERE id = ?`,
+    )
+      .bind(teamId)
+      .first();
+    if (row) return teamFromRow(row as Record<string, unknown>);
+  } catch {
+    /* fall through */
+  }
+  return findMemoryTeam(teamId) ?? null;
+}
+
+async function persistTeam(env: Env, team: Team): Promise<void> {
+  rememberTeam(team);
+  try {
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO teams (id, label, join_token, created_at) VALUES (?, ?, ?, ?)`,
+    )
+      .bind(team.id, team.label, team.joinToken, team.createdAt)
+      .run();
+  } catch {
+    /* ok without D1 */
+  }
+}
+
+async function verifyRunnerJoin(
+  env: Env,
+  teamId: string,
+  token: string,
+): Promise<boolean> {
+  const team = await getTeam(env, teamId);
+  if (!team) return false;
+  if (joinTokenMatches(team.joinToken, token)) return true;
+  // Legacy global env token still accepted for the default team.
+  if (teamId === "global" && env.RUNNER_TOKEN && token === env.RUNNER_TOKEN) {
+    return true;
+  }
+  return false;
 }
 
 async function resolveSecret(env: Env, secretName: string): Promise<string | undefined> {
@@ -149,6 +224,12 @@ async function ensureSeed(env: Env) {
       .bind(...seedBindValues(listing))
       .run();
   }
+
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO teams (id, label, join_token, created_at) VALUES (?, ?, ?, ?)`,
+  )
+    .bind("global", "Global", env.RUNNER_TOKEN ?? "", "2026-01-01T00:00:00.000Z")
+    .run();
 }
 
 async function listMarketplace(env: Env): Promise<MarketplaceListing[]> {
@@ -317,6 +398,59 @@ export default {
       }
     }
 
+    if (path === "/v1/teams" && request.method === "GET") {
+      return json({ items: await listTeams(env) });
+    }
+
+    if (path === "/v1/teams" && request.method === "POST") {
+      const body = (await request.json().catch(() => ({}))) as { label?: string; id?: string };
+      let team: Team;
+      try {
+        team = createTeam({ label: body.label ?? "", id: body.id });
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "invalid_team" },
+          { status: 400 },
+        );
+      }
+      if (await getTeam(env, team.id)) {
+        return json({ error: "team_exists" }, { status: 409 });
+      }
+      await persistTeam(env, team);
+      return json(team, { status: 201 });
+    }
+
+    const teamMatch = path.match(/^\/v1\/teams\/([^/]+)$/);
+    if (teamMatch && request.method === "GET") {
+      const team = await getTeam(env, decodeURIComponent(teamMatch[1]!));
+      if (!team) return json({ error: "not_found" }, { status: 404 });
+      let runnerStatus: "connected" | "disconnected" = "disconnected";
+      let runnerId = "runner_default";
+      try {
+        const statusRes = await hubStub(env, team.id).fetch("https://hub/runner/status");
+        if (statusRes.ok) {
+          const statusBody = (await statusRes.json()) as {
+            status?: string;
+            runnerId?: string;
+          };
+          if (statusBody.status === "connected") runnerStatus = "connected";
+          if (statusBody.runnerId) runnerId = statusBody.runnerId;
+        }
+      } catch {
+        /* hub optional */
+      }
+      return json({ ...team, runnerId, runnerStatus });
+    }
+
+    const rotateMatch = path.match(/^\/v1\/teams\/([^/]+)\/rotate-token$/);
+    if (rotateMatch && request.method === "POST") {
+      const team = await getTeam(env, decodeURIComponent(rotateMatch[1]!));
+      if (!team) return json({ error: "not_found" }, { status: 404 });
+      const rotated = rotateTeamToken(team);
+      await persistTeam(env, rotated);
+      return json(rotated);
+    }
+
     if (path === "/v1/pair" && request.method === "POST") {
       const code = crypto.randomUUID().slice(0, 8).toUpperCase();
       const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
@@ -351,7 +485,17 @@ export default {
     }
 
     if (path === "/v1/queues" && request.method === "POST") {
-      const body = (await request.json()) as { agentId?: string; detail?: string };
+      const body = (await request.json()) as {
+        agentId?: string;
+        detail?: string;
+        teamId?: string;
+      };
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(body.teamId);
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
       const taskId = `task_${crypto.randomUUID().slice(0, 8)}`;
       const now = new Date().toISOString();
       const event: QueueStatusEvent = {
@@ -370,7 +514,7 @@ export default {
       } catch {
         /* ok */
       }
-      const stub = hubStub(env, "global");
+      const stub = hubStub(env, teamId);
       await stub.fetch("https://hub/broadcast", {
         method: "POST",
         body: JSON.stringify(event),
@@ -383,9 +527,16 @@ export default {
       const taskId = decodeURIComponent(queueAction[1]!);
       const action = queueAction[2]!;
       if (!taskId) return json({ error: "task_required" }, { status: 400 });
+      const body = (await request.json().catch(() => ({}))) as { teamId?: string };
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(body.teamId);
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
       const kind = action === "approve" ? "queue_approve" : "queue_reject";
       try {
-        const forward = await hubStub(env, "global").fetch("https://hub/runner/forward", {
+        const forward = await hubStub(env, teamId).fetch("https://hub/runner/forward", {
           method: "POST",
           body: JSON.stringify({ kind, taskId }),
         });
@@ -409,7 +560,14 @@ export default {
         fromAgentId?: string;
         toAgentId?: string;
         body?: string;
+        teamId?: string;
       };
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(body.teamId);
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
       const messageId = `msg_${crypto.randomUUID().slice(0, 8)}`;
       const createdAt = new Date().toISOString();
       const event: BotBoxEvent = {
@@ -429,7 +587,7 @@ export default {
       } catch {
         /* ok */
       }
-      const stub = hubStub(env, "global");
+      const stub = hubStub(env, teamId);
       await stub.fetch("https://hub/broadcast", {
         method: "POST",
         body: JSON.stringify(event),
@@ -438,8 +596,14 @@ export default {
     }
 
     if (path === "/v1/files/pull" && request.method === "POST") {
-      const body = (await request.json()) as { agentId?: string; name?: string };
+      const body = (await request.json()) as {
+        agentId?: string;
+        name?: string;
+        teamId?: string;
+      };
+      let teamId: string;
       try {
+        teamId = resolveTeamId(body.teamId);
         assertAgentId(body.agentId ?? "");
         assertWorkspaceRelative(body.name ?? "");
       } catch (err) {
@@ -449,7 +613,7 @@ export default {
         );
       }
       try {
-        const forward = await hubStub(env, "global").fetch("https://hub/runner/forward", {
+        const forward = await hubStub(env, teamId).fetch("https://hub/runner/forward", {
           method: "POST",
           body: JSON.stringify({ kind: "file_get", agentId: body.agentId, name: body.name }),
         });
@@ -473,11 +637,17 @@ export default {
     }
 
     if (path === "/v1/files" && request.method === "POST") {
-      const body = (await request.json()) as FileUploadInput;
+      const body = (await request.json()) as FileUploadInput & { teamId?: string };
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(body.teamId);
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
       const plan = await planFileUpload(body);
       if (!plan.ok) return json({ error: plan.error }, { status: plan.status });
       try {
-        const stub = hubStub(env, "global");
+        const stub = hubStub(env, teamId);
         const forward = await stub.fetch("https://hub/runner/forward", {
           method: "POST",
           body: JSON.stringify({
@@ -516,7 +686,16 @@ export default {
     if (installMatch && request.method === "POST") {
       const listing = await getMarketplaceListing(env, decodeURIComponent(installMatch[1]!));
       if (!listing) return json({ error: "not_found" }, { status: 404 });
-      const body = (await request.json().catch(() => ({}))) as { agentId?: string };
+      const body = (await request.json().catch(() => ({}))) as {
+        agentId?: string;
+        teamId?: string;
+      };
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(body.teamId);
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
 
       if (listing.category === "plugins" || listing.category === "skills") {
         let agentId = body.agentId ?? "";
@@ -536,7 +715,7 @@ export default {
             );
           }
           try {
-            const forward = await hubStub(env, "global").fetch("https://hub/runner/forward", {
+            const forward = await hubStub(env, teamId).fetch("https://hub/runner/forward", {
               method: "POST",
               body: JSON.stringify(skillInstallForwardBody(listing, agentId)),
             });
@@ -568,7 +747,7 @@ export default {
           );
         }
         try {
-          const forward = await hubStub(env, "global").fetch("https://hub/runner/forward", {
+          const forward = await hubStub(env, teamId).fetch("https://hub/runner/forward", {
             method: "POST",
             body: JSON.stringify(pluginInstallForwardBody(listing, agentId)),
           });
@@ -696,23 +875,46 @@ export default {
     }
 
     if (path === "/v1/runner/ws") {
-      const stub = hubStub(env, "global");
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(url.searchParams.get("team"));
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
+      const token = bearerToken(request);
+      const allowed = await verifyRunnerJoin(env, teamId, token);
+      if (!allowed) {
+        return new Response("unauthorized", { status: 401 });
+      }
+      const stub = hubStub(env, teamId);
       return stub.fetch(new Request("https://hub/ws/runner", request));
     }
 
     if (path === "/v1/sessions/ws") {
-      const sessionId = url.searchParams.get("sessionId") ?? "global";
-      const stub = hubStub(env, sessionId);
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(url.searchParams.get("team") ?? url.searchParams.get("sessionId"));
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
+      const stub = hubStub(env, teamId);
       return stub.fetch(new Request("https://hub/ws/client", request));
     }
 
     if (path === "/v1/chat/stream" && request.method === "POST") {
       const body = (await request.json()) as ChatStreamRequest;
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(body.teamId);
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
       const profile =
         (await loadProfile(env, body.providerProfileId).catch(() => null)) ?? defaultProfile();
       const model = body.model || profile.model;
       const sessionId = body.sessionId || crypto.randomUUID();
-      const stub = hubStub(env, sessionId);
+      // Runner lives on the team hub; forward + broadcast there (not per-session DO).
+      const stub = hubStub(env, teamId);
 
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({

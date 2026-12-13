@@ -97,6 +97,16 @@ Marketplace submissions are live. Open Market, fill in title/summary/body, pick 
 
 Repo: https://github.com/involvex/bot-box
 
+## Team tunnels
+
+### Audience
+Someone running Bot-Box with more than one self-host runner who wants isolated team hubs without WebRTC.
+
+### Announcement
+Team tunnels are live. Create a team on the pairing page to mint a join token, point the runner at `BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`, and pick that team in the Rune toolbar. Each team gets its own SessionHub with one active runner (replace-on-connect). Chat, queue, files, and marketplace installs follow the selected team. No WebRTC in this cut.
+
+Repo: https://github.com/involvex/bot-box
+
 ## Editable prompt
 
 ### Audience

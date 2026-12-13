@@ -36,7 +36,10 @@ async function main() {
     }
     case "runner-status": {
       const res = await fetch(`${workerUrl}/v1/health`);
-      console.log({ worker: await res.json(), hint: "runner connects via /v1/runner/ws" });
+      console.log({
+        worker: await res.json(),
+        hint: "runner connects via /v1/runner/ws?team=<id> with BOTBOX_TEAM_ID + BOTBOX_RUNNER_TOKEN",
+      });
       break;
     }
     default:
