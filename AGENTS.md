@@ -53,6 +53,7 @@
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. Only loopback and private LAN hosts are allowed.
 - Do not add an ACP or CLI adapter while the provider can use OpenAI-compatible chat or the OpenCode session API.
 - Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin has no webview slot.
+- Marketplace v0: `GET/POST /v1/marketplace/listings…` clones an agent row from a D1 template; the Rune Market tab refreshes and installs over the same loopback/LAN worker URL. Plugins, skills, review queue, and team tunnels stay Later.
 
 ## Current work
 

@@ -10,7 +10,7 @@
 Rune Client (crates/app)
   ↔ POST /v1/chat/stream (SSE)
 Cloudflare Worker (packages/worker)
-  ├── D1 (agents, providers, workspaces, tasks, messages, file meta, pairing)
+  ├── D1 (agents, providers, workspaces, tasks, messages, file meta, pairing, marketplace listings)
   ├── SessionHub DO (live stream, client subscribers, runner socket)
   ├── cloud route → OpenAI-compatible API (OpenAI / Kilo / Gemini / xAI / custom)
   └── runner route → outbound WS → Self-Host Runner
@@ -19,7 +19,7 @@ Cloudflare Worker (packages/worker)
 
 | Schicht | Stack | Aufgabe |
 | --- | --- | --- |
-| Native UI | Rust, `rune`, `rune-kit`, `rune_theme_opencode` | Agents, Provider-Wahl, Stream, Queue, Runner-Badge |
+| Native UI | Rust, `rune`, `rune-kit`, `rune_theme_opencode` | Agents, Provider-Wahl, Stream, Queue, Marketplace, Runner-Badge |
 | Build & Dev | `rune-cli`, `cargo xtask android`, Bun + Turbo | Hot-patch Views, Pin-Checks, APKs, JS-Pakete |
 | Edge Backend | Bun, Cloudflare Workers, D1, Durable Objects | Streaming, Sync, Auth/Pairing, cloud Provider-Proxy |
 | Self-Host Node | Bun Daemon | Lokale Execution, OpenCode/Gateway, Workspace, Approval-Queue |

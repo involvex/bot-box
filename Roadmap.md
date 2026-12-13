@@ -6,7 +6,8 @@
 
 - [ ] ACP or CLI adapter when a provider cannot use OpenAI-compatible chat or the OpenCode session API
 - [ ] Embedded browser when this Rune pin grows a webview slot
-- [ ] Marketplace / team tunnels (OpenBot-parity extras)
+- [ ] Team tunnels (per-team SessionHub / multi-runner join; WebRTC not in scope yet)
+- [ ] Marketplace plugins, skills, and review-queue submissions
 - [ ] Raise the 1 MiB file cap with streamed frames or R2 for cloud-only agents
 - [ ] Share file byte transfer: free announcement draft in SHARE.md
 - [ ] Reply to OpenCode permission prompts from the queue when approval mode is ask
@@ -14,6 +15,7 @@
 - [ ] Editable prompt field in the Rune shell (Send currently uses the canned sentence when the prompt is empty)
 - [ ] Share live chat stream: free announcement draft in SHARE.md
 - [ ] Share desktop chrome: free announcement draft in SHARE.md
+- [ ] Share marketplace v0: free announcement draft in SHARE.md
 
 ## Done
 
@@ -28,3 +30,4 @@
 - [x] Wire Rune client to live `/v1/chat/stream` (SSE)
 - [x] ACP/CLI adapters: not added; chat completions and the OpenCode session API cover the current presets
 - [x] Desktop chrome: the shell draws a draggable caption band and clears Rune's window controls
+- [x] Marketplace v0: D1 listings + list/get/install APIs; Rune Market tab installs agent templates

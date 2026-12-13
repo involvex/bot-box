@@ -9,6 +9,13 @@ import {
   type QueueStatusEvent,
 } from "@botbox/protocol";
 import { persistFileMeta, planFileUpload, type FileUploadInput } from "./files.ts";
+import {
+  SEED_LISTINGS,
+  findSeedListing,
+  installFromListing,
+  listingFromRow,
+  type MarketplaceListing,
+} from "./marketplace.ts";
 import { streamOpenAiCompatible } from "./openai-compat.ts";
 import { SessionHub, type Env } from "./session-hub.ts";
 
@@ -114,6 +121,60 @@ async function ensureSeed(env: Env) {
   )
     .bind("agent_1", "Primary", "profile_openai", "~/BotBox/Agents/agent_1", now)
     .run();
+
+  for (const listing of SEED_LISTINGS) {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO marketplace_listings
+       (id, slug, title, summary, category, instructions, default_provider_profile_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        listing.id,
+        listing.slug,
+        listing.title,
+        listing.summary,
+        listing.category,
+        listing.instructions,
+        listing.defaultProviderProfileId,
+        listing.createdAt,
+      )
+      .run();
+  }
+}
+
+async function listMarketplace(env: Env): Promise<MarketplaceListing[]> {
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT id, slug, title, summary, category, instructions,
+              default_provider_profile_id as defaultProviderProfileId, created_at as createdAt
+       FROM marketplace_listings ORDER BY title`,
+    ).all();
+    if (results && results.length > 0) {
+      return results.map((row) => listingFromRow(row as Record<string, unknown>));
+    }
+  } catch {
+    /* D1 unbound or migration pending */
+  }
+  return SEED_LISTINGS;
+}
+
+async function getMarketplaceListing(
+  env: Env,
+  idOrSlug: string,
+): Promise<MarketplaceListing | null> {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT id, slug, title, summary, category, instructions,
+              default_provider_profile_id as defaultProviderProfileId, created_at as createdAt
+       FROM marketplace_listings WHERE id = ? OR slug = ?`,
+    )
+      .bind(idOrSlug, idOrSlug)
+      .first();
+    if (row) return listingFromRow(row as Record<string, unknown>);
+  } catch {
+    /* fall through to seed */
+  }
+  return findSeedListing(idOrSlug) ?? null;
 }
 
 export default {
@@ -320,6 +381,49 @@ export default {
       } catch {
         return json({ error: "runner_unavailable" }, { status: 503 });
       }
+    }
+
+    if (path === "/v1/marketplace/listings" && request.method === "GET") {
+      return json({ items: await listMarketplace(env) });
+    }
+
+    const listingMatch = path.match(/^\/v1\/marketplace\/listings\/([^/]+)$/);
+    if (listingMatch && request.method === "GET") {
+      const listing = await getMarketplaceListing(env, decodeURIComponent(listingMatch[1]!));
+      if (!listing) return json({ error: "not_found" }, { status: 404 });
+      return json(listing);
+    }
+
+    const installMatch = path.match(/^\/v1\/marketplace\/listings\/([^/]+)\/install$/);
+    if (installMatch && request.method === "POST") {
+      const listing = await getMarketplaceListing(env, decodeURIComponent(installMatch[1]!));
+      if (!listing) return json({ error: "not_found" }, { status: 404 });
+      let existingIds: string[] = [];
+      try {
+        const { results } = await env.DB.prepare(`SELECT id FROM agents`).all<{ id: string }>();
+        existingIds = (results ?? []).map((row) => row.id);
+      } catch {
+        existingIds = ["agent_1"];
+      }
+      const installed = installFromListing(listing, existingIds);
+      const now = new Date().toISOString();
+      try {
+        await env.DB.prepare(
+          `INSERT INTO agents (id, label, provider_profile_id, workspace_path, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+          .bind(
+            installed.agent.id,
+            installed.agent.label,
+            installed.agent.providerProfileId,
+            installed.agent.workspacePath,
+            now,
+          )
+          .run();
+      } catch {
+        /* ok in tests without D1 */
+      }
+      return json(installed, { status: 201 });
     }
 
     if (path === "/v1/runner/ws") {

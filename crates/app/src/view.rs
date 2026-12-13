@@ -25,7 +25,7 @@ fn titlebar_h() -> f32 {
     }
 }
 
-fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
+fn agent_nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
     let bg = if selected {
         k.c.layer_01
     } else {
@@ -41,7 +41,10 @@ fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El
         .radius(RADIUS)
         .fill(bg)
         .motion(SPRING)
-        .on_press(move |s: &mut State| s.nav = index)
+        .on_press(move |s: &mut State| {
+            s.agent_index = index;
+            s.screen = 0;
+        })
         .child(
             el()
                 .size(8.0, 8.0)
@@ -60,6 +63,83 @@ fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El
                 } else {
                     k.c.text_muted
                 }),
+        )
+}
+
+fn screen_nav_item(k: &Kit, label: &str, key: &str, selected: bool, screen: usize) -> El {
+    let bg = if selected {
+        k.c.layer_01
+    } else {
+        k.c.bg_base.alpha(0.0)
+    };
+    row()
+        .key(key)
+        .w_full()
+        .h(32.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(bg)
+        .motion(SPRING)
+        .on_press(move |s: &mut State| {
+            s.screen = screen;
+            if screen == 1 {
+                crate::marketplace::refresh(s);
+            }
+        })
+        .child(
+            el()
+                .size(8.0, 8.0)
+                .radius(4.0)
+                .fill(if selected {
+                    k.c.bg_accent
+                } else {
+                    k.c.border_base
+                }),
+        )
+        .child(
+            text(label)
+                .font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI })
+                .color(if selected {
+                    k.c.text_base
+                } else {
+                    k.c.text_muted
+                }),
+        )
+}
+
+fn market_listing_card(k: &Kit, listing: &crate::marketplace::MarketListing, index: usize) -> El {
+    let listing_id = listing.id.clone();
+    col()
+        .key(format!("market-card-{index}"))
+        .w_full()
+        .padding(12.0)
+        .gap(8.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_base)
+        .border(1.0, k.c.border_muted)
+        .child(
+            text(listing.title.clone())
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        )
+        .child(text(listing.summary.clone()).font(FONT_UI).color(k.c.text_muted))
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    Button::new("Install")
+                        .on_press(move |s: &mut State| {
+                            crate::marketplace::install(s, listing_id.clone());
+                        })
+                        .build(k)
+                        .key(format!("market-install-{index}")),
+                )
+                .child(spacer())
+                .child(text(listing.slug.clone()).font(FONT_UI).color(k.c.text_muted)),
         )
 }
 
@@ -236,6 +316,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
 
     let provider_name = State::provider_label(s.provider);
+    let agent_label = s
+        .agents
+        .get(s.agent_index)
+        .map(|agent| agent.label.as_str())
+        .unwrap_or("Agent");
     let stream_body = if s.stream.is_empty() {
         "Stream idle — send a prompt once the worker is up.".to_string()
     } else {
@@ -261,7 +346,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(12.0)
         .fill(k.c.layer_01)
         .child(
-            text(format!("Provider · {provider_name}"))
+            text(format!("Agent · {agent_label} · Provider · {provider_name}"))
                 .font(FONT_UI_SEMIBOLD)
                 .color(k.c.text_base),
         )
@@ -303,6 +388,67 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 ),
         );
 
+    let market_cards = if s.market_listings.is_empty() {
+        col()
+            .key("market-empty")
+            .w_full()
+            .grow(1.0)
+            .padding(12.0)
+            .radius(RADIUS)
+            .fill(k.c.bg_base)
+            .border(1.0, k.c.border_muted)
+            .child(
+                text("No listings loaded yet. Refresh when the worker is up.")
+                    .font(FONT_UI)
+                    .color(k.c.text_muted),
+            )
+    } else {
+        let mut cards = col().key("market-cards").w_full().gap(8.0).grow(1.0).min_h(0.0);
+        for (index, listing) in s.market_listings.iter().enumerate() {
+            cards = cards.child(market_listing_card(&k, listing, index));
+        }
+        cards
+    };
+
+    let market_pane = col()
+        .key("market")
+        .w_full()
+        .h_full()
+        .padding(16.0)
+        .gap(12.0)
+        .fill(k.c.layer_01)
+        .child(text("Marketplace").font(FONT_MD).color(k.c.text_base))
+        .child(
+            text("Install an agent template. Conversations and keys are not copied.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    Button::new("Refresh")
+                        .on_press(|s: &mut State| crate::marketplace::refresh(s))
+                        .build(&k)
+                        .key("market-refresh"),
+                )
+                .child(spacer())
+                .child(
+                    text(s.market_status.clone())
+                        .font(FONT_UI)
+                        .color(k.c.text_muted),
+                ),
+        )
+        .child(market_cards);
+
+    let main_pane = if s.screen == 1 {
+        market_pane
+    } else {
+        chat_pane
+    };
+
     let queue_open = if s.queue_open {
         let drawer = col()
             .key("queue-drawer")
@@ -342,16 +488,70 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
 
     let body = if compact {
-        let agent_strip = row()
+        let mut agent_strip = row()
             .key("agent-strip")
             .w_full()
             .px(12.0)
             .py(8.0)
             .gap(8.0)
             .flex_wrap()
-            .fill(k.c.bg_base)
-            .child(provider_chip(&k, "Primary", "nav-agent-0", s.nav == 0, 0))
-            .child(provider_chip(&k, "Research", "nav-agent-1", s.nav == 1, 1));
+            .fill(k.c.bg_base);
+        for (index, agent) in s.agents.iter().enumerate() {
+            let selected = s.screen == 0 && s.agent_index == index;
+            let label = agent.label.clone();
+            agent_strip = agent_strip.child(
+                row()
+                    .key(format!("nav-agent-{index}"))
+                    .h(28.0)
+                    .px(10.0)
+                    .center_y()
+                    .radius(RADIUS)
+                    .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+                    .border(1.0, k.c.border_muted)
+                    .motion(SPRING)
+                    .on_press(move |st: &mut State| {
+                        st.agent_index = index;
+                        st.screen = 0;
+                    })
+                    .child(
+                        text(label)
+                            .font(FONT_UI)
+                            .color(if selected {
+                                k.c.text_inverse
+                            } else {
+                                k.c.text_base
+                            }),
+                    ),
+            );
+        }
+        agent_strip = agent_strip.child(
+            row()
+                .key("nav-market")
+                .h(28.0)
+                .px(10.0)
+                .center_y()
+                .radius(RADIUS)
+                .fill(if s.screen == 1 {
+                    k.c.bg_accent
+                } else {
+                    k.c.layer_01
+                })
+                .border(1.0, k.c.border_muted)
+                .motion(SPRING)
+                .on_press(|st: &mut State| {
+                    st.screen = 1;
+                    crate::marketplace::refresh(st);
+                })
+                .child(
+                    text("Market")
+                        .font(FONT_UI)
+                        .color(if s.screen == 1 {
+                            k.c.text_inverse
+                        } else {
+                            k.c.text_base
+                        }),
+                ),
+        );
         col()
             .key("body")
             .w_full()
@@ -360,22 +560,30 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(agent_strip)
             .child(el().w_full().h(1.0).fill(k.c.border_muted))
             .child(queue_open)
-            .child(chat_pane.min_h(0.0))
+            .child(main_pane.min_h(0.0))
     } else {
-        let sidebar = col()
+        let mut sidebar = col()
             .key("sidebar")
             .w(SIDEBAR_W)
             .h_full()
             .padding(8.0)
             .gap(4.0)
             .fill(k.c.bg_base)
-            .child(text("Agents").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
-            .child(nav_item(&k, "Primary", "nav-agent-0", s.nav == 0, 0))
-            .child(nav_item(&k, "Research", "nav-agent-1", s.nav == 1, 1))
+            .child(text("Agents").font(FONT_UI_SEMIBOLD).color(k.c.text_muted));
+        for (index, agent) in s.agents.iter().enumerate() {
+            sidebar = sidebar.child(agent_nav_item(
+                &k,
+                &agent.label,
+                &format!("nav-agent-{index}"),
+                s.screen == 0 && s.agent_index == index,
+                index,
+            ));
+        }
+        sidebar = sidebar
             .child(spacer().h(8.0))
             .child(text("Views").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
-            .child(nav_item(&k, "Chat", "nav-chat", s.nav == 2, 2))
-            .child(nav_item(&k, "Providers", "nav-providers", s.nav == 3, 3));
+            .child(screen_nav_item(&k, "Chat", "nav-chat", s.screen == 0, 0))
+            .child(screen_nav_item(&k, "Market", "nav-market", s.screen == 1, 1));
         row()
             .key("body")
             .w_full()
@@ -383,7 +591,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .min_h(0.0)
             .child(sidebar)
             .child(el().w(1.0).h_full().fill(k.c.border_muted))
-            .child(chat_pane.min_w(0.0))
+            .child(main_pane.min_w(0.0))
             .child(queue_open)
     };
 

@@ -46,3 +46,13 @@ Someone running the Bot-Box desktop app who wants the window to move like a norm
 The desktop shell now draws its own caption band. Drag that band to move the window. The title stays clear of the macOS traffic lights and the Windows caption buttons. Android still uses the in-app toolbar title. This Rune revision has no embedded browser.
 
 Repo: https://github.com/involvex/bot-box
+
+## Marketplace v0
+
+### Audience
+Someone who wants shared agent templates without copying conversations, keys, or workspace files.
+
+### Announcement
+Bot-Box now has a small Marketplace. The worker stores agent templates in D1 and exposes list, get, and install routes. Install clones a local agent row (instructions + default provider profile) under a new id. The desktop and Android shell have a Market tab that refreshes listings and installs over the same loopback or private LAN worker URL. Plugins, skills, review submissions, and team tunnels are not in this cut.
+
+Repo: https://github.com/involvex/bot-box
