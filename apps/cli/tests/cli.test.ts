@@ -26,10 +26,10 @@ describe("runCli", () => {
   test("health prints JSON when --json", async () => {
     const lines: string[] = [];
     const code = await runCli(["--json", "health"], {
-      fetch: (async () =>
+      fetch: async () =>
         new Response(JSON.stringify({ ok: true, env: "test" }), {
           headers: { "content-type": "application/json" },
-        })) as typeof fetch,
+        }),
       stdout: (line) => lines.push(line),
       stderr: () => {},
     });
@@ -40,7 +40,7 @@ describe("runCli", () => {
   test("teams create posts label", async () => {
     const calls: Array<{ url: string; body: unknown }> = [];
     const code = await runCli(["--json", "teams", "create", "--label", "Ops"], {
-      fetch: (async (input, init) => {
+      fetch: async (input, init) => {
         const url = String(input);
         calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
         return new Response(
@@ -52,7 +52,7 @@ describe("runCli", () => {
           }),
           { status: 201, headers: { "content-type": "application/json" } },
         );
-      }) as typeof fetch,
+      },
       stdout: () => {},
       stderr: () => {},
     });
@@ -64,12 +64,12 @@ describe("runCli", () => {
   test("queue approve includes teamId", async () => {
     const bodies: unknown[] = [];
     const code = await runCli(["--team", "ops", "queue", "approve", "task_1"], {
-      fetch: (async (_input, init) => {
+      fetch: async (_input, init) => {
         bodies.push(init?.body ? JSON.parse(String(init.body)) : null);
         return new Response(JSON.stringify({ ok: true, taskId: "task_1", status: "approved" }), {
           status: 202,
         });
-      }) as typeof fetch,
+      },
       stdout: () => {},
       stderr: () => {},
     });
@@ -96,11 +96,11 @@ describe("runCli", () => {
     const code = await runCli(
       ["chat", "--agent", "agent_1", "--provider", "default_openai", "--message", "hello"],
       {
-        fetch: (async () =>
+        fetch: async () =>
           new Response(sse, {
             status: 200,
             headers: { "content-type": "text/event-stream" },
-          })) as typeof fetch,
+          }),
         stdout: (line) => out.push(line),
         stderr: () => {},
       },

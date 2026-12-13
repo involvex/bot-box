@@ -46,6 +46,7 @@
 - Do not vendor Rune Kotlin sources; xtask loads them from the workspace Rune pin. Keep `KOTLIN_FILES` in `xtask/src/main.rs` in sync with `crates/rune/android/.../dev/rune/*.kt` at the pinned rev.
 - Do not run `adb install` / `am start` from agents; print the commands instead.
 - Prefer shared `CARGO_TARGET_DIR`; avoid `[build] target-dir` in `.cargo/config.toml`. When another project holds that lock, set `CARGO_TARGET_DIR` to `D:\repos\bot-box\target` for local builds.
+- Turbo 2 defaults to strict env: `ANDROID_HOME` / `ANDROID_SDK_ROOT` (and related) must stay in `turbo.json` `globalPassThroughEnv` or `turbo run build` drops them before xtask.
 - Android sources live under `mobile/android`, not `apps/mobile`.
 - `packageManager` is `bun@1.5.0`; `bun-types` tracks the matching canary until a stable 1.5.0 types package ships.
 - This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).

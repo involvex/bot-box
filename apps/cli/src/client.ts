@@ -1,8 +1,14 @@
 /** Thin Worker HTTP client for the botbox CLI. */
 
+/** Narrower than `typeof fetch` so tests can inject mocks without Bun's `preconnect`. */
+export type FetchLike = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
+
 export type HttpClient = {
   workerUrl: string;
-  fetch: typeof fetch;
+  fetch: FetchLike;
 };
 
 export class CliHttpError extends Error {

@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 import { parseArgs } from "./args.ts";
-import { CliHttpError } from "./client.ts";
+import { CliHttpError, type FetchLike } from "./client.ts";
 import { dispatch, USAGE } from "./commands.ts";
 
 export async function runCli(
   argv: string[],
   opts?: {
     env?: NodeJS.ProcessEnv;
-    fetch?: typeof fetch;
+    fetch?: FetchLike;
     stdout?: (line: string) => void;
     stderr?: (line: string) => void;
   },
