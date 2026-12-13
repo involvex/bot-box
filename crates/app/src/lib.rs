@@ -105,6 +105,7 @@ impl State {
             2 => "Gemini",
             3 => "xAI",
             4 => "OpenCode local",
+            5 => "ACP",
             _ => "OpenAI",
         }
     }
@@ -115,6 +116,7 @@ impl State {
             2 => "profile_gemini",
             3 => "profile_xai",
             4 => "profile_opencode-local",
+            5 => "profile_acp-local",
             _ => "profile_openai",
         }
     }

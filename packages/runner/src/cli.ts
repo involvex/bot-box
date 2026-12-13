@@ -2,6 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
+import { AcpAskQueue, streamAcpProcess } from "./acp.ts";
 import { streamCliProcess } from "./cli-provider.ts";
 import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.ts";
 import { FileIngress, handleFileCommand } from "./files.ts";
@@ -18,6 +19,7 @@ type RunnerConfig = {
   localBaseUrl: string;
   localApiKey?: string;
   cliProvider?: string;
+  acpProvider?: string;
   approvalMode: "ask" | "allow";
 };
 
@@ -31,6 +33,7 @@ function loadConfig(): RunnerConfig {
     localBaseUrl: process.env.BOTBOX_LOCAL_BASE_URL ?? "http://127.0.0.1:4096/v1",
     localApiKey: process.env.OPENCODE_SERVER_PASSWORD,
     cliProvider: process.env.BOTBOX_CLI_PROVIDER,
+    acpProvider: process.env.BOTBOX_ACP_PROVIDER,
     approvalMode: process.env.BOTBOX_APPROVAL === "allow" ? "allow" : "ask",
   };
 }
@@ -73,6 +76,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
   const ingress = new FileIngress();
   const openCodeSessions = new Map<string, string>();
   const askQueue = new OpenCodeAskQueue();
+  const acpAskQueue = new AcpAskQueue();
   const headers: Record<string, string> = {
     "x-botbox-runner-id": config.runnerId,
   };
@@ -155,6 +159,8 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
           (msg.driver == null && msg.presetId === "opencode-local");
         const useCliProcess =
           msg.driver === "cli-process" || (msg.driver == null && msg.presetId === "cli-local");
+        const useAcp =
+          msg.driver === "acp" || (msg.driver == null && msg.presetId === "acp-local");
         if (useOpenCode) {
           await streamOpenCodeWorkspace({
             baseUrl,
@@ -181,6 +187,19 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
           });
           return;
         }
+        if (useAcp) {
+          await streamAcpProcess({
+            command: config.acpProvider,
+            cwd: path,
+            messages: msg.messages ?? [],
+            sessionId: msg.sessionId ?? "ses_local",
+            agentId,
+            approvalMode: config.approvalMode,
+            askQueue: acpAskQueue,
+            onEvent: send,
+          });
+          return;
+        }
         await streamLocalCompatible({
           baseUrl,
           apiKey: config.localApiKey,
@@ -200,6 +219,11 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
       }
 
       if (msg.kind === "queue_approve" && msg.taskId) {
+        const acpAsked = acpAskQueue.resolve(msg.taskId, "once");
+        if (acpAsked) {
+          send(acpAsked);
+          return;
+        }
         const asked = await askQueue.resolve(msg.taskId, "once");
         if (asked) {
           send(asked);
@@ -211,6 +235,11 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
       }
 
       if (msg.kind === "queue_reject" && msg.taskId) {
+        const acpAsked = acpAskQueue.resolve(msg.taskId, "reject");
+        if (acpAsked) {
+          send(acpAsked);
+          return;
+        }
         const asked = await askQueue.resolve(msg.taskId, "reject");
         if (asked) {
           send(asked);

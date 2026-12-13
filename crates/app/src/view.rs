@@ -395,7 +395,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(provider_chip(&k, "Kilo", "prov-1", s.provider == 1, 1))
         .child(provider_chip(&k, "Gemini", "prov-2", s.provider == 2, 2))
         .child(provider_chip(&k, "xAI", "prov-3", s.provider == 3, 3))
-        .child(provider_chip(&k, "OpenCode", "prov-4", s.provider == 4, 4));
+        .child(provider_chip(&k, "OpenCode", "prov-4", s.provider == 4, 4))
+        .child(provider_chip(&k, "ACP", "prov-5", s.provider == 5, 5));
 
     let chat_pane = col()
         .key("content")

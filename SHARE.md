@@ -172,7 +172,19 @@ Operators who prefer a terminal over the Rune shell, and anyone whose local agen
 
 ### Announcement
 
-`botbox` is a full operator CLI now: `--json` and `--team` work across health, teams, files, marketplace, queue, chat, and agent messages. For providers that are just a local executable, the new `cli-local` preset routes through the runner’s `cli-process` driver — set `BOTBOX_CLI_PROVIDER` to the binary, feed it JSON on stdin, and Bot-Box streams the stdout text back. ACP is still later.
+`botbox` is a full operator CLI now: `--json` and `--team` work across health, teams, files, marketplace, queue, chat, and agent messages. For providers that are just a local executable, the new `cli-local` preset routes through the runner’s `cli-process` driver — set `BOTBOX_CLI_PROVIDER` to the binary, feed it JSON on stdin, and Bot-Box streams the stdout text back.
+
+Repo: https://github.com/involvex/bot-box
+
+## ACP adapter
+
+### Audience
+
+Operators whose local coding agent speaks the Agent Client Protocol (stdio JSON-RPC) instead of OpenAI chat, OpenCode’s session API, or a one-shot CLI.
+
+### Announcement
+
+Bot-Box can drive an ACP agent on the runner. Pick the ACP provider in the shell, set `BOTBOX_ACP_PROVIDER` to the agent executable, and the runner speaks initialize / session/new / session/prompt over NDJSON. Text chunks and tool calls stream back as Bot-Box events; permission prompts land in the same Approve/Reject queue as OpenCode ask mode.
 
 Repo: https://github.com/involvex/bot-box
 

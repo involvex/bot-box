@@ -243,8 +243,12 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
             .arg(&aligned),
     )?;
 
-    let keystore = out.join("debug.keystore");
+    // Keep the debug keystore outside `out` so wipe+rebuild keeps the same cert.
+    let keystore = android_debug_keystore()?;
     if !keystore.is_file() {
+        if let Some(parent) = keystore.parent() {
+            fs::create_dir_all(parent).map_err(io_err)?;
+        }
         run_cmd(
             script_or_program("keytool")?
                 .args([
@@ -267,7 +271,7 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
                     "-validity",
                     "10000",
                     "-dname",
-                    "CN=Rune Debug,O=Rune,C=US",
+                    "CN=Android Debug,O=Android,C=US",
                 ]),
         )?;
     }
@@ -291,10 +295,19 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
     println!("Built APK: {}", apk.display());
     println!();
     println!("Install and launch (run these yourself):");
+    println!("  # First install after a prior throwaway cert:");
+    println!("  adb uninstall {APP_PACKAGE}");
     println!("  adb install -r \"{}\"", apk.display());
     println!("  adb shell am start -n {APP_PACKAGE}/dev.rune.RuneActivity");
     println!("  adb logcat -s Rune");
     Ok(())
+}
+
+fn android_debug_keystore() -> Result<PathBuf, String> {
+    let home = env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .ok_or_else(|| "HOME or USERPROFILE is not set".to_string())?;
+    Ok(PathBuf::from(home).join(".android").join("debug.keystore"))
 }
 
 fn workspace_root() -> Result<PathBuf, String> {

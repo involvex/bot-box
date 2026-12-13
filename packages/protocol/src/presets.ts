@@ -6,11 +6,23 @@ export type RouteMode = "cloud" | "runner";
  * openai-compatible: chat completions.
  * opencode-workspace: OpenCode session API.
  * cli-process: runner spawns BOTBOX_CLI_PROVIDER (stdin JSON → stdout text).
+ * acp: runner spawns BOTBOX_ACP_PROVIDER (stdio Agent Client Protocol).
  */
-export type ProviderDriver = "openai-compatible" | "opencode-workspace" | "cli-process";
+export type ProviderDriver =
+  | "openai-compatible"
+  | "opencode-workspace"
+  | "cli-process"
+  | "acp";
 
 export type ProviderPresetId =
-  "openai" | "kilo" | "gemini" | "xai" | "opencode-local" | "cli-local" | "custom";
+  | "openai"
+  | "kilo"
+  | "gemini"
+  | "xai"
+  | "opencode-local"
+  | "cli-local"
+  | "acp-local"
+  | "custom";
 
 export type ProviderPreset = {
   id: ProviderPresetId;
@@ -82,6 +94,16 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     secretName: "",
     preferredRoute: "runner",
     driver: "cli-process",
+  },
+  {
+    id: "acp-local",
+    label: "ACP agent",
+    baseUrl: "",
+    defaultModel: "",
+    /** No cloud secret; runner reads BOTBOX_ACP_PROVIDER (executable path). */
+    secretName: "",
+    preferredRoute: "runner",
+    driver: "acp",
   },
   {
     id: "custom",

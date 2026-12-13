@@ -4,8 +4,8 @@
 
 ## Later
 
-- [ ] ACP adapter when a provider cannot use OpenAI-compatible chat, OpenCode session API, or cli-process
 - [ ] R2 blob store for cloud-only agents (no runner workspace)
+- [ ] Share ACP adapter: free announcement draft in SHARE.md
 - [ ] Share embedded Pair browser: free announcement draft in SHARE.md
 - [ ] Share operator CLI + cli-process provider: free announcement draft in SHARE.md
 - [ ] Share 32 MiB streamed file frames: free announcement draft in SHARE.md
@@ -45,3 +45,4 @@
 - [x] Operator `botbox` CLI: `--json` / `--team` for health, teams, files, market, queue, chat, msg
 - [x] CLI process provider adapter: `cli-local` preset + runner `BOTBOX_CLI_PROVIDER` (ACP still Later)
 - [x] Embedded Pair browser: Windows `NativeView` + wry loads `apps/web` (`BOTBOX_PAIRING_URL`); other platforms show fallback
+- [x] ACP adapter: `acp-local` preset + runner `BOTBOX_ACP_PROVIDER` (stdio JSON-RPC); stable Android debug keystore + `bun run build:force`

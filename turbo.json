@@ -1,18 +1,19 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalEnv": ["CARGO_TARGET_DIR"],
   "globalPassThroughEnv": [
     "ANDROID_HOME",
     "ANDROID_SDK_ROOT",
     "ANDROID_NDK_HOME",
     "ANDROID_NDK_ROOT",
     "JAVA_HOME",
-    "CARGO_TARGET_DIR",
     "CARGO_BUILD_JOBS",
     "CARGO",
     "RUSTUP_TOOLCHAIN",
     "BOTBOX_WORKER_URL",
     "BOTBOX_TEAM_ID",
-    "BOTBOX_CLI_PROVIDER"
+    "BOTBOX_CLI_PROVIDER",
+    "BOTBOX_ACP_PROVIDER"
   ],
   "tasks": {
     "build": {

@@ -17,7 +17,7 @@ describe("fixtures", () => {
 });
 
 describe("presets", () => {
-  test("includes openai, kilo, gemini, xai, opencode-local, cli-local, custom", () => {
+  test("includes openai, kilo, gemini, xai, opencode-local, cli-local, acp-local, custom", () => {
     const ids = PROVIDER_PRESETS.map((p) => p.id);
     for (const id of [
       "openai",
@@ -26,20 +26,26 @@ describe("presets", () => {
       "xai",
       "opencode-local",
       "cli-local",
+      "acp-local",
       "custom",
     ] as const) {
       expect(ids).toContain(id);
-      expect(getPreset(id).secretName !== undefined || id === "custom" || id === "cli-local").toBe(
-        true,
-      );
+      expect(
+        getPreset(id).secretName !== undefined ||
+          id === "custom" ||
+          id === "cli-local" ||
+          id === "acp-local",
+      ).toBe(true);
     }
   });
 
-  test("opencode-local and cli-local prefer runner route", () => {
+  test("opencode-local, cli-local, and acp-local prefer runner route", () => {
     expect(getPreset("opencode-local").preferredRoute).toBe("runner");
     expect(getPreset("opencode-local").driver).toBe("opencode-workspace");
     expect(getPreset("cli-local").preferredRoute).toBe("runner");
     expect(getPreset("cli-local").driver).toBe("cli-process");
+    expect(getPreset("acp-local").preferredRoute).toBe("runner");
+    expect(getPreset("acp-local").driver).toBe("acp");
     expect(getPreset("openai").driver).toBe("openai-compatible");
   });
 });
