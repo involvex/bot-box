@@ -221,9 +221,7 @@ export async function streamAcpProcess(opts: {
       if (!params || typeof params !== "object") return;
       const p = params as { update?: Record<string, unknown> };
       const update =
-        p.update && typeof p.update === "object"
-          ? p.update
-          : (params as Record<string, unknown>);
+        p.update && typeof p.update === "object" ? p.update : (params as Record<string, unknown>);
       const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : "";
       if (kind === "agent_message_chunk") {
         const text = textFromContent(update.content);

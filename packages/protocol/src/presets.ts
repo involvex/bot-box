@@ -8,21 +8,10 @@ export type RouteMode = "cloud" | "runner";
  * cli-process: runner spawns BOTBOX_CLI_PROVIDER (stdin JSON → stdout text).
  * acp: runner spawns BOTBOX_ACP_PROVIDER (stdio Agent Client Protocol).
  */
-export type ProviderDriver =
-  | "openai-compatible"
-  | "opencode-workspace"
-  | "cli-process"
-  | "acp";
+export type ProviderDriver = "openai-compatible" | "opencode-workspace" | "cli-process" | "acp";
 
 export type ProviderPresetId =
-  | "openai"
-  | "kilo"
-  | "gemini"
-  | "xai"
-  | "opencode-local"
-  | "cli-local"
-  | "acp-local"
-  | "custom";
+  "openai" | "kilo" | "gemini" | "xai" | "opencode-local" | "cli-local" | "acp-local" | "custom";
 
 export type ProviderPreset = {
   id: ProviderPresetId;

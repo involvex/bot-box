@@ -6,7 +6,7 @@
 - `bun run build` — turbo build (hashes `CARGO_TARGET_DIR`)
 - `bun run build:force` — turbo build with `--force` (skip cache after moving target dir)
 - `bun run check` — turbo `bun check` typecheck across JS packages
-- `bun run fmt` / `bun run fmt:check` — format via `bunfig.toml` `[fmt]`
+- `bun run fmt` / `bun run fmt:check` / `bun run lint` — format via `bunfig.toml` `[fmt]` (`lint` = `fmt --check`; no ESLint yet)
 - `rune check --pins-only` — identical Rune URL + rev
 - `rune check` — pins + `cargo check`
 - `rune dev` — desktop hot reload / watch-and-restart
