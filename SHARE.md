@@ -77,7 +77,7 @@ Someone running Bot-Box on Windows who wants pairing and team-token minting with
 
 ### Announcement
 
-Bot-Box on Windows now has a Pair tab that embeds the local `apps/web` pairing UI with WebView2 (Rune `NativeView` + wry). It loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, loopback/LAN only) while chat still talks to `BOTBOX_WORKER_URL`. macOS, Linux, and Android show the URL to open externally instead. Needs the WebView2 runtime plus `bun run --filter @botbox/web dev` (and a worker) for a live page.
+Bot-Box on Windows embeds the local `apps/web` pairing UI with WebView2 (Rune `NativeView` + wry). Every platform also has **Open in browser**, which hands `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, loopback/LAN only) to the system browser — that is the primary Pair path on macOS, Linux, and Android. Chat still uses `BOTBOX_WORKER_URL`. On a physical Android device, reverse the port (`adb reverse tcp:8788 tcp:8788`) or point `BOTBOX_PAIRING_URL` at your LAN host. Needs `bun run --filter @botbox/web dev` (and a worker) for a live page.
 
 Repo: https://github.com/involvex/bot-box
 

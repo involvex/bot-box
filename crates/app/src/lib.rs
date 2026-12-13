@@ -421,8 +421,34 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.screen, 2);
         assert!(rt.find("pair").is_some());
+        assert!(rt.find("pair-open").is_some());
         assert!(rt.find("content").is_none());
         assert!(rt.find("market").is_none());
+    }
+
+    #[test]
+    fn pair_open_queues_system_browser_url() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.state.screen = 2;
+        rt.state.pairing_url = "http://127.0.0.1:8788".into();
+        rt.frame(0.0);
+        let (x, y) = rt.find("pair-open").expect("pair-open");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.take_url_requests(),
+            vec!["http://127.0.0.1:8788".to_string()]
+        );
+        assert!(
+            rt.state.pairing_status.contains("Opening")
+                || rt.state.pairing_status.contains("Opened")
+        );
     }
 }
 

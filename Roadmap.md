@@ -4,7 +4,9 @@
 
 ## Later
 
-- [ ] R2 blob store for cloud-only agents (no runner workspace)
+- [ ] Local hybrid smoke script (worker + runner + health)
+- [ ] Shell file browser (list/pull runner workspace files; no R2)
+- [ ] Share Non-Windows Pair open-in-browser: free announcement draft in SHARE.md
 - [ ] Share ACP adapter: free announcement draft in SHARE.md
 - [ ] Share embedded Pair browser: free announcement draft in SHARE.md
 - [ ] Share operator CLI + cli-process provider: free announcement draft in SHARE.md
@@ -20,6 +22,10 @@
 - [ ] Share marketplace plugins: free announcement draft in SHARE.md
 - [ ] Share marketplace skills: free announcement draft in SHARE.md
 - [ ] Share marketplace review-queue: free announcement draft in SHARE.md
+
+## Blocked
+
+- [ ] R2 blob store for cloud-only agents (no runner workspace) — parked: needs Cloudflare R2 / deploy path beyond hobby local runner bytes
 
 ## Done
 
@@ -46,3 +52,4 @@
 - [x] CLI process provider adapter: `cli-local` preset + runner `BOTBOX_CLI_PROVIDER` (ACP still Later)
 - [x] Embedded Pair browser: Windows `NativeView` + wry loads `apps/web` (`BOTBOX_PAIRING_URL`); other platforms show fallback
 - [x] ACP adapter: `acp-local` preset + runner `BOTBOX_ACP_PROVIDER` (stdio JSON-RPC); stable Android debug keystore + `bun run build:force`
+- [x] Non-Windows Pair tab: Open in browser (`Tx::open_url`) + Android loopback hint
