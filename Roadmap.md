@@ -2,7 +2,6 @@
 
 ## Now
 
-- [ ] File byte transfer (not only metadata)
 - [ ] OpenCode as full workspace agent (beyond local OpenAI gateway)
 - [ ] Wire Rune client to live `/v1/chat/stream` (SSE)
 
@@ -11,6 +10,8 @@
 - [ ] Additional ACP/CLI adapters only when the compatible path is insufficient
 - [ ] Embedded browser / richer desktop chrome
 - [ ] Marketplace / team tunnels (OpenBot-parity extras)
+- [ ] Raise the 1 MiB file cap with streamed frames or R2 for cloud-only agents
+- [ ] Share file byte transfer: free announcement draft in SHARE.md
 
 ## Done
 
@@ -20,3 +21,4 @@
 - [x] Rune shell: provider picker, stream, queue drawer, runner badge + `cargo test -p app`
 - [x] Edges: `apps/web` pairing/health, `apps/cli`, Android manifest check, `cargo xtask android --abi arm64-v8a` (build only)
 - [x] Pin `packageManager` to Bun 1.5.0 (+ matching `bun-types` canary)
+- [x] File byte transfer (not only metadata)

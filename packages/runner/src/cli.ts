@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
 import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.ts";
+import { FileIngress, handleFileCommand } from "./files.ts";
 
 type RunnerConfig = {
   workerUrl: string;
@@ -57,6 +58,7 @@ async function main() {
 }
 
 async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
+  const ingress = new FileIngress();
   const ws = new WebSocket(wsUrl(config.workerUrl), {
     headers: config.token ? { authorization: `Bearer ${config.token}` } : {},
   });
@@ -91,6 +93,12 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
         taskId?: string;
         action?: string;
         detail?: string;
+        fileId?: string;
+        name?: string;
+        owner?: string;
+        index?: number;
+        dataBase64?: string;
+        last?: boolean;
       };
       try {
         msg = JSON.parse(String(ev.data));
@@ -101,6 +109,8 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
       const send = (event: BotBoxEvent) => {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
       };
+
+      if (await handleFileCommand(config.workspaceRoot, ingress, msg, send)) return;
 
       if (msg.kind === "chat_stream") {
         const agentId = msg.agentId ?? "agent_1";

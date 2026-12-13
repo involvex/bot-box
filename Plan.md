@@ -83,7 +83,9 @@ xtask/
 
 Normalisierte Events (JSON Schema + TypeScript + Rust-Fixtures):
 
-`delta`, `tool_call`, `done`, `error`, `queue_status`, `agent_msg`, `file_meta`, `workspace`, `runner_status`
+`delta`, `tool_call`, `done`, `error`, `queue_status`, `agent_msg`, `file_meta`, `file_chunk`, `workspace`, `runner_status`
+
+File bytes move as `file_chunk` (base64, 48 KiB, max 1 MiB). D1 keeps `file_meta` only. The runner workspace is the byte store.
 
 ---
 

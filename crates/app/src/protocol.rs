@@ -69,6 +69,16 @@ pub enum BotBoxEvent {
         sha256: String,
         owner: String,
     },
+    FileChunk {
+        #[serde(rename = "fileId")]
+        file_id: String,
+        #[serde(rename = "agentId")]
+        agent_id: String,
+        index: u32,
+        #[serde(rename = "dataBase64")]
+        data_base64: String,
+        last: bool,
+    },
     Workspace {
         #[serde(rename = "agentId")]
         agent_id: String,
@@ -115,11 +125,12 @@ mod tests {
                 | BotBoxEvent::QueueStatus { .. }
                 | BotBoxEvent::AgentMsg { .. }
                 | BotBoxEvent::FileMeta { .. }
+                | BotBoxEvent::FileChunk { .. }
                 | BotBoxEvent::Workspace { .. }
                 | BotBoxEvent::RunnerStatus { .. } => {}
             }
             count += 1;
         }
-        assert!(count >= 9, "expected at least 9 fixtures, got {count}");
+        assert!(count >= 10, "expected at least 10 fixtures, got {count}");
     }
 }

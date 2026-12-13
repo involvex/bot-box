@@ -1,10 +1,13 @@
 import {
+  assertAgentId,
+  assertWorkspaceRelative,
   getPreset,
   type BotBoxEvent,
   type ChatStreamRequest,
   type ProviderProfile,
   type QueueStatusEvent,
 } from "@botbox/protocol";
+import { persistFileMeta, planFileUpload, type FileUploadInput } from "./files.ts";
 import { streamOpenAiCompatible } from "./openai-compat.ts";
 import { SessionHub, type Env } from "./session-hub.ts";
 
@@ -238,6 +241,70 @@ export default {
         body: JSON.stringify(event),
       });
       return json(event, { status: 201 });
+    }
+
+    if (path === "/v1/files/pull" && request.method === "POST") {
+      const body = (await request.json()) as { agentId?: string; name?: string };
+      try {
+        assertAgentId(body.agentId ?? "");
+        assertWorkspaceRelative(body.name ?? "");
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "invalid file name" },
+          { status: 400 },
+        );
+      }
+      try {
+        const forward = await hubStub(env, "global").fetch("https://hub/runner/forward", {
+          method: "POST",
+          body: JSON.stringify({ kind: "file_get", agentId: body.agentId, name: body.name }),
+        });
+        if (!forward.ok) return json({ error: "runner_unavailable" }, { status: 503 });
+      } catch {
+        return json({ error: "runner_unavailable" }, { status: 503 });
+      }
+      return json({ ok: true }, { status: 202 });
+    }
+
+    if (path === "/v1/files" && request.method === "GET") {
+      try {
+        const { results } = await env.DB.prepare(
+          `SELECT id as fileId, agent_id as agentId, name, size, sha256, owner
+           FROM file_meta ORDER BY created_at`,
+        ).all();
+        return json({ items: results });
+      } catch {
+        return json({ items: [] });
+      }
+    }
+
+    if (path === "/v1/files" && request.method === "POST") {
+      const body = (await request.json()) as FileUploadInput;
+      const plan = await planFileUpload(body);
+      if (!plan.ok) return json({ error: plan.error }, { status: plan.status });
+      try {
+        const stub = hubStub(env, "global");
+        const forward = await stub.fetch("https://hub/runner/forward", {
+          method: "POST",
+          body: JSON.stringify({
+            kind: "file_put",
+            fileId: plan.meta.fileId,
+            agentId: plan.meta.agentId,
+            name: plan.meta.name,
+            owner: plan.meta.owner,
+            chunks: plan.chunks,
+          }),
+        });
+        if (!forward.ok) return json({ error: "runner_unavailable" }, { status: 503 });
+        try {
+          await persistFileMeta(env.DB, plan.meta);
+        } catch {
+          /* D1 may be unbound; the runner still holds the bytes */
+        }
+        return json(plan.meta, { status: 201 });
+      } catch {
+        return json({ error: "runner_unavailable" }, { status: 503 });
+      }
     }
 
     if (path === "/v1/runner/ws") {

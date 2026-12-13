@@ -8,7 +8,7 @@ const fixturesDir = join(import.meta.dir, "..", "fixtures");
 describe("fixtures", () => {
   test("every fixture parses as a BotBoxEvent", () => {
     const files = readdirSync(fixturesDir).filter((f) => f.endsWith(".json"));
-    expect(files.length).toBeGreaterThanOrEqual(9);
+    expect(files.length).toBeGreaterThanOrEqual(10);
     for (const file of files) {
       const raw = JSON.parse(readFileSync(join(fixturesDir, file), "utf8"));
       expect(isBotBoxEvent(raw)).toBe(true);

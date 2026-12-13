@@ -60,6 +60,16 @@ export type FileMetaEvent = {
   owner: string;
 };
 
+/** One slice of a file. `dataBase64` is raw bytes, not a file path. */
+export type FileChunkEvent = {
+  type: "file_chunk";
+  fileId: string;
+  agentId: string;
+  index: number;
+  dataBase64: string;
+  last: boolean;
+};
+
 export type WorkspaceEvent = {
   type: "workspace";
   agentId: string;
@@ -84,6 +94,7 @@ export type BotBoxEvent =
   | QueueStatusEvent
   | AgentMsgEvent
   | FileMetaEvent
+  | FileChunkEvent
   | WorkspaceEvent
   | RunnerStatusEvent;
 
@@ -124,6 +135,7 @@ export function isBotBoxEvent(value: unknown): value is BotBoxEvent {
     type === "queue_status" ||
     type === "agent_msg" ||
     type === "file_meta" ||
+    type === "file_chunk" ||
     type === "workspace" ||
     type === "runner_status"
   );

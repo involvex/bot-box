@@ -1,4 +1,5 @@
 import type { BotBoxEvent } from "@botbox/protocol";
+import { persistFileMeta, runnerFramesForForward } from "./files.ts";
 
 export type Env = {
   DB: D1Database;
@@ -49,7 +50,14 @@ export class SessionHub implements DurableObject {
         return Response.json({ error: "runner_disconnected" }, { status: 503 });
       }
       const payload = await request.text();
-      this.runner.send(payload);
+      const frames = runnerFramesForForward(payload);
+      if (frames.length === 0) {
+        return Response.json({ error: "empty_transfer" }, { status: 400 });
+      }
+      if (frames.some((frame) => frame.length > 900_000)) {
+        return Response.json({ error: "frame_too_large" }, { status: 400 });
+      }
+      for (const frame of frames) this.runner.send(frame);
       return Response.json({ ok: true });
     }
     return new Response("not found", { status: 404 });
@@ -89,6 +97,9 @@ export class SessionHub implements DurableObject {
     server.addEventListener("message", (ev) => {
       try {
         const event = JSON.parse(String(ev.data)) as BotBoxEvent;
+        if (event.type === "file_meta") {
+          this.state.waitUntil(persistFileMeta(this.env.DB, event).catch(() => {}));
+        }
         this.broadcast(event);
       } catch {
         /* ignore malformed runner frames */
