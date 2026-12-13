@@ -123,10 +123,16 @@ pub fn begin_turn(state: &mut State) {
         content: prompt.clone(),
     });
     trim_chat_history(state);
-    push_line(
-        state,
-        &format!("→ {} · streaming", State::provider_label(state.provider)),
-    );
+    let model = resolved_model(state);
+    let header = if model.is_empty() {
+        format!("→ {} · streaming", State::provider_label(state.provider))
+    } else {
+        format!(
+            "→ {} · {model} · streaming",
+            State::provider_label(state.provider)
+        )
+    };
+    push_line(state, &header);
     let body = chat_request_json(state, &prompt);
     std::thread::spawn(move || run_sse(endpoint, body, custom_save));
 }
@@ -245,14 +251,33 @@ pub fn chat_request_json(state: &State, prompt: &str) -> String {
             messages = messages.into_iter().skip(skip).collect();
         }
     }
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "sessionId": session_id,
         "agentId": agent_id,
         "providerProfileId": provider_profile_id(state.provider),
         "teamId": state.team_id,
         "messages": messages,
-    })
-    .to_string()
+    });
+    let model = resolved_model(state);
+    if !model.is_empty() {
+        body["model"] = serde_json::Value::String(model);
+    }
+    body.to_string()
+}
+
+/// Profile default, or the per-turn override when the Model field is set.
+pub fn resolved_model(state: &State) -> String {
+    let override_model = state.turn_model.text.trim();
+    if !override_model.is_empty() {
+        return override_model.to_string();
+    }
+    if state.provider == 6 {
+        let custom = state.custom_model.text.trim();
+        if !custom.is_empty() {
+            return custom.to_string();
+        }
+    }
+    State::provider_default_model(state.provider).to_string()
 }
 
 pub fn select_agent(state: &mut State, index: usize) {
@@ -897,6 +922,7 @@ mod tests {
         team_id: String,
         #[serde(rename = "agentId")]
         agent_id: String,
+        model: Option<String>,
     }
 
     #[test]
@@ -996,6 +1022,34 @@ mod tests {
         let custom = chat_request_json(&state, "hello");
         let custom_probe: StreamRequestProbe = serde_json::from_str(&custom).unwrap();
         assert_eq!(custom_probe.provider_profile_id, "profile_custom");
+    }
+
+    #[test]
+    fn request_includes_per_turn_model_override() {
+        let mut state = State::default();
+        let raw = chat_request_json(&state, "hello");
+        let probe: StreamRequestProbe = serde_json::from_str(&raw).unwrap();
+        assert_eq!(probe.model.as_deref(), Some("gpt-4.1"));
+
+        state.turn_model = rune::TextEdit::new("gpt-4o-mini");
+        let overridden = chat_request_json(&state, "hello");
+        let overridden_probe: StreamRequestProbe = serde_json::from_str(&overridden).unwrap();
+        assert_eq!(overridden_probe.model.as_deref(), Some("gpt-4o-mini"));
+
+        state.provider = 4;
+        state.turn_model = rune::TextEdit::new("");
+        let opencode = chat_request_json(&state, "hello");
+        let opencode_probe: StreamRequestProbe = serde_json::from_str(&opencode).unwrap();
+        assert!(opencode_probe.model.is_none());
+    }
+
+    #[test]
+    fn begin_turn_stream_header_shows_resolved_model() {
+        let mut state = State::default();
+        state.prompt = rune::TextEdit::new("hello");
+        state.turn_model = rune::TextEdit::new("gpt-4o-mini");
+        begin_turn(&mut state);
+        assert!(state.stream.contains("→ OpenAI · gpt-4o-mini · streaming"));
     }
 
     #[test]

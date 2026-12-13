@@ -1,5 +1,28 @@
 # Share draft
 
+## Per-turn model override
+
+### Audience
+
+Operators who switch models on a provider without editing the saved profile.
+
+### Announcement
+
+Bot-Box now has a Model field next to the provider chips. Leave it blank to use the profile default, or type an id for this turn. Send posts `ChatStreamRequest.model` to `/v1/chat/stream`, the worker (or runner) puts that id on the provider request, and the stream header shows what was resolved.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
+
 ## Custom provider profiles
 
 ### Audience

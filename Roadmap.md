@@ -6,7 +6,6 @@ Scope: keep every item shippable with the current hybrid cut (Cloudflare Worker 
 
 Next cut. Each item is independently shippable and has a concrete done condition.
 
-- [ ] **Per-turn model override** — expose a model field next to the provider chips, send `ChatStreamRequest.model`, and show the resolved model in the stream header. Worker and runner already accept `model`. Done when changing the field changes the provider request body.
 - [ ] **Agent CRUD** — `POST /v1/agents`, `PATCH`, `DELETE /v1/agents/:id` plus a small Agent settings pane (label, provider profile, workspace path). Done when the shell can add, rename, and remove an agent without installing a marketplace listing.
 - [ ] **Agent messages in the shell** — render `agent_msg` events in the stream and add a Messages drawer with from/to/body that calls the existing `POST /v1/messages`. Done when a message sent in the shell appears on a second client and in `botbox msg`.
 - [ ] **Queue visibility** — `GET /v1/queues?status=`, `botbox queue list`, and a Rune drawer that lists pending approvals across the selected team. Done when a pending OpenCode/ACP permission is visible after switching screens.
@@ -59,6 +58,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 - [ ] Share marketplace plugins: free announcement draft in SHARE.md
 - [ ] Share marketplace skills: free announcement draft in SHARE.md
 - [ ] Share marketplace review-queue: free announcement draft in SHARE.md
+- [ ] Share per-turn model override: free announcement draft in SHARE.md
 
 ## Blocked
 
@@ -67,6 +67,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Per-turn model override: Model field next to provider chips sends `ChatStreamRequest.model`; stream header shows the resolved id; worker/runner already forwarded it
 - [x] Provider secret + base URL guard: cloud `resolveSecret` allowlist (`OPENAI_API_KEY`, `KILO_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `CUSTOM_API_KEY`); HTTPS or loopback/LAN HTTP base URLs; crafted `RUNNER_TOKEN` / cleartext public hosts fail closed
 - [x] Custom provider profiles: `POST /v1/providers` upserts `profile_custom` (secret name only); shell Custom chip sets base URL / model / secret name and runs a cloud OpenAI-compatible turn
 - [x] New chat / session reset: toolbar New chat mints `ses_{agentId}_{…}`, clears in-memory stream/history; prior session turns stay in D1

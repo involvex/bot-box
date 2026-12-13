@@ -158,6 +158,55 @@ describe("POST /v1/chat/stream with custom profile", () => {
     expect(seenUrls).toEqual(["https://llm.example.com/v1/chat/completions"]);
   });
 
+  test("per-turn model override is sent in the provider request body", async () => {
+    const store = profileStore();
+    store.profiles.set("profile_custom", {
+      id: "profile_custom",
+      preset_id: "custom",
+      label: "Custom OpenAI-compatible",
+      base_url: "https://llm.example.com/v1",
+      model: "demo-model",
+      secret_name: "CUSTOM_API_KEY",
+      route: "cloud",
+      created_at: "2026-01-01T00:00:00.000Z",
+    });
+    const env = fakeEnv(store, { CUSTOM_API_KEY: "test-key" });
+    const seenModels: string[] = [];
+
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof init?.body === "string" ? init.body : "";
+      const parsed = JSON.parse(raw) as { model?: string };
+      seenModels.push(parsed.model ?? "");
+      const sse =
+        `data: ${JSON.stringify({ choices: [{ delta: { content: "Hi" } }] })}\n\n` +
+        "data: [DONE]\n\n";
+      return new Response(sse, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    }) as typeof fetch;
+
+    const request = (model?: string) =>
+      worker.fetch(
+        new Request("https://worker.test/v1/chat/stream", {
+          method: "POST",
+          body: JSON.stringify({
+            sessionId: "ses_agent_1",
+            agentId: "agent_1",
+            providerProfileId: "profile_custom",
+            teamId: "global",
+            model,
+            messages: [{ role: "user", content: "hello" }],
+          }),
+        }),
+        env,
+      );
+
+    expect((await request()).status).toBe(200);
+    expect((await request("gpt-4o-mini")).status).toBe(200);
+    expect(seenModels).toEqual(["demo-model", "gpt-4o-mini"]);
+  });
+
   test("does not post a worker secret to a cleartext public host", async () => {
     const store = profileStore();
     store.profiles.set("profile_custom", {
