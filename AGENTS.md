@@ -45,6 +45,7 @@
 - Springs use bounce `0.0`.
 - Provider secrets are names only (`OPENAI_API_KEY`, …); never put values on argv or in git.
 - Cloud keys stay on the worker; local keys stay on the runner.
+- Custom chip upserts stable `profile_custom` via `POST /v1/providers` (secret name only; base URL + model required).
 
 ## Gotchas
 

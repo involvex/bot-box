@@ -3,10 +3,13 @@ import {
   assertTeamId,
   assertWorkspaceRelative,
   getPreset,
+  isCreateProviderProfileRequest,
   isMarketplaceSubmitRequest,
   type BotBoxEvent,
   type ChatStreamRequest,
+  type CreateProviderProfileRequest,
   type ProviderDriver,
+  type ProviderPresetId,
   type ProviderProfile,
   type QueueStatusEvent,
 } from "@botbox/protocol";
@@ -218,6 +221,60 @@ async function ensureProviderProfile(
     .run();
 }
 
+function profileIdForCreate(presetId: ProviderPresetId): string {
+  if (presetId === "custom") return "profile_custom";
+  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+  return `profile_${presetId}_${suffix}`;
+}
+
+async function upsertProviderProfile(
+  env: Env,
+  body: CreateProviderProfileRequest,
+): Promise<ProviderProfile> {
+  const preset = getPreset(body.presetId);
+  const baseUrl = (body.baseUrl?.trim() || preset.baseUrl).trim();
+  const model = (body.model?.trim() || preset.defaultModel).trim();
+  const secretName = (body.secretName?.trim() || preset.secretName).trim();
+  const label = (body.label?.trim() || preset.label).trim() || preset.label;
+
+  if (preset.id === "custom") {
+    if (!baseUrl || !model || !secretName) {
+      throw new Error("custom profile requires baseUrl, model, and secretName");
+    }
+  }
+
+  const now = new Date().toISOString();
+  const id = profileIdForCreate(preset.id);
+  const profile: ProviderProfile = {
+    id,
+    presetId: preset.id,
+    label,
+    baseUrl,
+    model,
+    secretName,
+    route: preset.preferredRoute,
+  };
+
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO provider_profiles
+     (id, preset_id, label, base_url, model, secret_name, route, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      profile.id,
+      profile.presetId,
+      profile.label,
+      profile.baseUrl,
+      profile.model,
+      profile.secretName,
+      profile.route,
+      now,
+    )
+    .run();
+
+  return profile;
+}
+
 async function ensureSeed(env: Env) {
   const now = new Date().toISOString();
   const count = await env.DB.prepare(`SELECT COUNT(*) as c FROM provider_profiles`).first<{
@@ -401,6 +458,30 @@ export default {
         return json({ items: results });
       } catch {
         return json({ items: [defaultProfile()] });
+      }
+    }
+
+    if (path === "/v1/providers" && request.method === "POST") {
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid_json" }, { status: 400 });
+      }
+      if (!isCreateProviderProfileRequest(body)) {
+        return json({ error: "invalid_provider_profile" }, { status: 400 });
+      }
+      try {
+        const profile = await upsertProviderProfile(env, body);
+        return json(profile, { status: 201 });
+      } catch (err) {
+        return json(
+          {
+            error: "provider_profile_failed",
+            message: err instanceof Error ? err.message : "failed to save profile",
+          },
+          { status: 500 },
+        );
       }
     }
 

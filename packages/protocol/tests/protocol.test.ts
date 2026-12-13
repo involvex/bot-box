@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isBotBoxEvent, PROVIDER_PRESETS, getPreset } from "../src/index.ts";
+import {
+  isBotBoxEvent,
+  isCreateProviderProfileRequest,
+  PROVIDER_PRESETS,
+  getPreset,
+} from "../src/index.ts";
 
 const fixturesDir = join(import.meta.dir, "..", "fixtures");
 
@@ -47,5 +52,33 @@ describe("presets", () => {
     expect(getPreset("acp-local").preferredRoute).toBe("runner");
     expect(getPreset("acp-local").driver).toBe("acp");
     expect(getPreset("openai").driver).toBe("openai-compatible");
+  });
+
+  test("create provider profile accepts custom secret name only", () => {
+    expect(
+      isCreateProviderProfileRequest({
+        presetId: "custom",
+        baseUrl: "https://llm.example.com/v1",
+        model: "demo-model",
+        secretName: "CUSTOM_API_KEY",
+      }),
+    ).toBe(true);
+    expect(
+      isCreateProviderProfileRequest({
+        presetId: "custom",
+        baseUrl: "https://llm.example.com/v1",
+        model: "demo-model",
+        secretName: "CUSTOM_API_KEY",
+        apiKey: "sk-secret-value",
+      }),
+    ).toBe(false);
+    expect(
+      isCreateProviderProfileRequest({
+        presetId: "custom",
+        baseUrl: "https://llm.example.com/v1",
+        model: "demo-model",
+        secretName: "not-a-secret-name",
+      }),
+    ).toBe(false);
   });
 });

@@ -123,3 +123,69 @@ export type ProviderProfile = {
   secretName: string;
   route: RouteMode;
 };
+
+/** Create / upsert a provider profile. Secret name only — never a value. */
+export type CreateProviderProfileRequest = {
+  presetId: ProviderPresetId;
+  /** Optional override; defaults to the preset label. */
+  label?: string;
+  /** Required for `custom`; other presets fall back to the preset base URL. */
+  baseUrl?: string;
+  /** Required for `custom`; other presets fall back to the preset default model. */
+  model?: string;
+  /** Env / worker secret name. Required for `custom` and cloud presets that need a key. */
+  secretName?: string;
+};
+
+const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+const FORBIDDEN_SECRET_VALUE_KEYS = ["apiKey", "secret", "token", "value"] as const;
+
+export function isProviderPresetId(value: unknown): value is ProviderPresetId {
+  return (
+    typeof value === "string" &&
+    PROVIDER_PRESETS.some((preset) => preset.id === value)
+  );
+}
+
+export function isSecretName(value: unknown): value is string {
+  return typeof value === "string" && SECRET_NAME_RE.test(value);
+}
+
+export function isCreateProviderProfileRequest(
+  value: unknown,
+): value is CreateProviderProfileRequest {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  for (const key of FORBIDDEN_SECRET_VALUE_KEYS) {
+    if (key in row) return false;
+  }
+  if (!isProviderPresetId(row.presetId)) return false;
+  if (row.label !== undefined && typeof row.label !== "string") return false;
+  if (row.baseUrl !== undefined && typeof row.baseUrl !== "string") return false;
+  if (row.model !== undefined && typeof row.model !== "string") return false;
+  if (row.secretName !== undefined && typeof row.secretName !== "string") return false;
+
+  if (row.presetId === "custom") {
+    if (typeof row.baseUrl !== "string" || row.baseUrl.trim().length === 0) return false;
+    if (typeof row.model !== "string" || row.model.trim().length === 0) return false;
+    if (!isSecretName(row.secretName)) return false;
+    try {
+      const parsed = new URL(row.baseUrl.trim());
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    } catch {
+      return false;
+    }
+  } else if (row.secretName !== undefined && row.secretName !== "" && !isSecretName(row.secretName)) {
+    return false;
+  } else if (row.baseUrl !== undefined && row.baseUrl.trim().length > 0) {
+    try {
+      const parsed = new URL(row.baseUrl.trim());
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}

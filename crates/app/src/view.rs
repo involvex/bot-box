@@ -405,7 +405,45 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(provider_chip(&k, "Gemini", "prov-2", s.provider == 2, 2))
         .child(provider_chip(&k, "xAI", "prov-3", s.provider == 3, 3))
         .child(provider_chip(&k, "OpenCode", "prov-4", s.provider == 4, 4))
-        .child(provider_chip(&k, "ACP", "prov-5", s.provider == 5, 5));
+        .child(provider_chip(&k, "ACP", "prov-5", s.provider == 5, 5))
+        .child(provider_chip(&k, "Custom", "prov-6", s.provider == 6, 6));
+
+    let custom_fields = (s.provider == 6).then(|| {
+        col()
+            .key("custom-fields")
+            .w_full()
+            .gap(8.0)
+            .child(
+                TextInput::new(&s.custom_base_url)
+                    .placeholder("https://api.example.com/v1")
+                    .label("Base URL")
+                    .width(None)
+                    .height(36.0)
+                    .on_edit(|s: &mut State| &mut s.custom_base_url)
+                    .build(&k)
+                    .key("custom-base-url"),
+            )
+            .child(
+                TextInput::new(&s.custom_model)
+                    .placeholder("model-id")
+                    .label("Model")
+                    .width(None)
+                    .height(36.0)
+                    .on_edit(|s: &mut State| &mut s.custom_model)
+                    .build(&k)
+                    .key("custom-model"),
+            )
+            .child(
+                TextInput::new(&s.custom_secret_name)
+                    .placeholder("CUSTOM_API_KEY")
+                    .label("Secret name")
+                    .width(None)
+                    .height(36.0)
+                    .on_edit(|s: &mut State| &mut s.custom_secret_name)
+                    .build(&k)
+                    .key("custom-secret-name"),
+            )
+    });
 
     let chat_pane = col()
         .key("content")
@@ -420,6 +458,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .color(k.c.text_base),
         )
         .child(providers_row)
+        .children(custom_fields)
         .child(
             col()
                 .key("stream")
