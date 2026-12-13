@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod marketplace;
 mod protocol;
 mod stream;
 mod view;
@@ -11,9 +12,18 @@ pub use view::TITLEBAR_H;
 
 pub const TITLE: &str = "Bot Box";
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentEntry {
+    pub id: String,
+    pub label: String,
+}
+
 #[derive(Clone)]
 pub struct State {
-    pub nav: usize,
+    /// Selected agent in `agents`.
+    pub agent_index: usize,
+    /// 0 = chat, 1 = marketplace.
+    pub screen: usize,
     pub provider: usize,
     pub stream: String,
     pub prompt: String,
@@ -22,12 +32,16 @@ pub struct State {
     pub runner_status: String,
     pub streaming: bool,
     pub worker_url: String,
+    pub agents: Vec<AgentEntry>,
+    pub market_listings: Vec<marketplace::MarketListing>,
+    pub market_status: String,
 }
 
 impl Default for State {
     fn default() -> Self {
         Self {
-            nav: 0,
+            agent_index: 0,
+            screen: 0,
             provider: 0,
             stream: String::new(),
             prompt: String::new(),
@@ -36,6 +50,18 @@ impl Default for State {
             runner_status: "disconnected".into(),
             streaming: false,
             worker_url: "http://127.0.0.1:8787".into(),
+            agents: vec![
+                AgentEntry {
+                    id: "agent_1".into(),
+                    label: "Primary".into(),
+                },
+                AgentEntry {
+                    id: "agent_2".into(),
+                    label: "Research".into(),
+                },
+            ],
+            market_listings: Vec::new(),
+            market_status: "Open Market to load listings".into(),
         }
     }
 }
@@ -62,10 +88,21 @@ pub fn init_state() -> State {
     state
 }
 
+fn setup(state: &mut State, waker: rune::Waker) {
+    stream::install_waker(state, waker.clone());
+    marketplace::install_waker(waker);
+}
+
+fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
+    let a = stream::poll(state, now, tx);
+    let b = marketplace::poll(state);
+    a || b
+}
+
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
     let mut spec = AppSpec::new(TITLE, size, init_state, view::view);
-    spec.setup = Some(stream::install_waker);
-    spec.poll = Some(stream::poll);
+    spec.setup = Some(setup);
+    spec.poll = Some(poll);
     spec
 }
 
@@ -170,6 +207,26 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.stream.is_empty());
         assert!(!rt.state.prompt.is_empty());
+    }
+
+    #[test]
+    fn market_nav_opens_marketplace_pane() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("market").is_none());
+        let (x, y) = rt.find("nav-market").expect("nav-market");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.screen, 1);
+        assert!(rt.find("market").is_some());
+        assert!(rt.find("market-refresh").is_some());
+        assert!(rt.find("content").is_none());
     }
 }
 

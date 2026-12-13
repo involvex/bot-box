@@ -84,7 +84,11 @@ pub fn begin_turn(state: &mut State) {
 }
 
 pub fn chat_request_json(state: &State, prompt: &str) -> String {
-    let agent_id = format!("agent_{}", state.nav + 1);
+    let agent_id = state
+        .agents
+        .get(state.agent_index)
+        .map(|agent| agent.id.as_str())
+        .unwrap_or("agent_1");
     serde_json::json!({
         "sessionId": format!("ses_{agent_id}"),
         "agentId": agent_id,
@@ -466,7 +470,7 @@ mod tests {
     fn request_names_the_selected_provider_profile() {
         let mut state = State::default();
         state.provider = 4;
-        state.nav = 1;
+        state.agent_index = 1;
         let raw = chat_request_json(&state, "hello");
         let probe: StreamRequestProbe = serde_json::from_str(&raw).unwrap();
         assert_eq!(probe.provider_profile_id, "profile_opencode-local");
