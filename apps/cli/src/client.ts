@@ -1,0 +1,82 @@
+/** Thin Worker HTTP client for the botbox CLI. */
+
+export type HttpClient = {
+  workerUrl: string;
+  fetch: typeof fetch;
+};
+
+export class CliHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    super(typeof body === "object" && body && "error" in body
+      ? String((body as { error: unknown }).error)
+      : `http_${status}`);
+  }
+}
+
+export async function api<T = unknown>(
+  client: HttpClient,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; data: T }> {
+  const res = await client.fetch(`${client.workerUrl}${path}`, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: unknown = text;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  } else {
+    data = null;
+  }
+  if (!res.ok) throw new CliHttpError(res.status, data);
+  return { status: res.status, data: data as T };
+}
+
+/** Read SSE `data:` lines as JSON until the stream ends. */
+export async function readSseJson(
+  client: HttpClient,
+  path: string,
+  body: unknown,
+  onEvent: (event: unknown) => void,
+): Promise<void> {
+  const res = await client.fetch(`${client.workerUrl}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "text/event-stream" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new CliHttpError(res.status, text);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trimEnd();
+      if (!trimmed.startsWith("data:")) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        onEvent(JSON.parse(payload));
+      } catch {
+        onEvent(payload);
+      }
+    }
+  }
+}

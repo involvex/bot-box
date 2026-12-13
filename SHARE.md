@@ -117,6 +117,16 @@ File uploads now go up to 32 MiB. Chunks stay 48 KiB so each WebSocket frame sta
 
 Repo: https://github.com/involvex/bot-box
 
+## Operator CLI + cli-process provider
+
+### Audience
+Operators who prefer a terminal over the Rune shell, and anyone whose local agent only speaks a CLI.
+
+### Announcement
+`botbox` is a full operator CLI now: `--json` and `--team` work across health, teams, files, marketplace, queue, chat, and agent messages. For providers that are just a local executable, the new `cli-local` preset routes through the runner’s `cli-process` driver — set `BOTBOX_CLI_PROVIDER` to the binary, feed it JSON on stdin, and Bot-Box streams the stdout text back. ACP is still later.
+
+Repo: https://github.com/involvex/bot-box
+
 ## Editable prompt
 
 ### Audience

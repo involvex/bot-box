@@ -13,6 +13,7 @@
 - `bun run --filter @botbox/runner dev` — self-host daemon
 - `bun run --filter @botbox/web dev` — pairing UI
 - `bun run --filter @botbox/cli start -- health`
+- `bun run --filter @botbox/cli test`
 - `cargo test -p app` — headless shell + protocol fixture tests
 - `cargo xtask android --abi arm64-v8a` — build APK (no adb)
 
@@ -25,7 +26,7 @@
 - `packages/worker` — Cloudflare Worker (D1, SessionHub DO, SSE)
 - `packages/runner` — outbound WS daemon, local gateway, approval queue
 - `apps/web` — pairing + health only
-- `apps/cli` — `botbox` CLI
+- `apps/cli` — `botbox` operator CLI (`--json`, `--team`; teams/files/market/queue/chat)
 - `apps/desktop` / `apps/mobile` — Bun wrappers for rune / xtask
 - `xtask` — cross-platform APK packager
 - `.agents/skills` — project agent skills
@@ -51,7 +52,7 @@
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.
 - OpenCode on the runner uses `/api/session` plus `/api/event` in the agent directory. `OPENCODE_SERVER_PASSWORD` stays on the runner (HTTP Basic user `opencode`). Other local gateways stay on chat completions.
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. Only loopback and private LAN hosts are allowed.
-- Do not add an ACP or CLI adapter while the provider can use OpenAI-compatible chat or the OpenCode session API.
+- Provider drivers: `openai-compatible`, `opencode-workspace`, `cli-process` (runner `BOTBOX_CLI_PROVIDER` executable; JSON stdin → text stdout). Do not add an ACP adapter until a provider cannot use those three.
 - Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin has no webview slot.
 - Marketplace: `GET/POST /v1/marketplace/listings…` — agent templates clone a D1 agent row; plugin listings require `{ agentId }` and forward `plugin_install` so the runner writes `.opencode/plugins/<slug>/`; skill listings require `{ agentId }` and forward `skill_install` so the runner writes `.opencode/skills/<slug>/`. Submissions: `POST/GET /v1/marketplace/submissions` plus `…/:id/approve|reject`; Approve inserts into `marketplace_listings`.
 - Team tunnels: `GET/POST /v1/teams`, `GET /v1/teams/:id`, `POST …/rotate-token`. Runner connects to `/v1/runner/ws?team=<id>` with Bearer join token (`BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`). One active runner per team SessionHub (replace-on-connect). Chat/queue/files/install take optional `teamId` (default `global`). Mint tokens in `apps/web`; Rune toolbar selects the team.

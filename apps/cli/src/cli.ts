@@ -1,55 +1,47 @@
 #!/usr/bin/env bun
+import { parseArgs } from "./args.ts";
+import { CliHttpError } from "./client.ts";
+import { dispatch, USAGE } from "./commands.ts";
 
-const workerUrl = process.env.BOTBOX_WORKER_URL ?? "http://127.0.0.1:8787";
-
-async function main() {
-  const [cmd, ...rest] = Bun.argv.slice(2);
-  switch (cmd) {
-    case "health": {
-      const res = await fetch(`${workerUrl}/v1/health`);
-      console.log(await res.json());
-      break;
+export async function runCli(
+  argv: string[],
+  opts?: {
+    env?: NodeJS.ProcessEnv;
+    fetch?: typeof fetch;
+    stdout?: (line: string) => void;
+    stderr?: (line: string) => void;
+  },
+): Promise<number> {
+  const env = opts?.env ?? process.env;
+  const stdout = opts?.stdout ?? ((line: string) => console.log(line));
+  const stderr = opts?.stderr ?? ((line: string) => console.error(line));
+  try {
+    const parsed = parseArgs(argv, env);
+    return await dispatch(
+      parsed,
+      {
+        workerUrl: parsed.flags.workerUrl,
+        fetch: opts?.fetch ?? fetch,
+      },
+      {
+        out: (value) => stdout(typeof value === "string" ? value : String(value)),
+        err: (message) => stderr(message),
+      },
+    );
+  } catch (err) {
+    if (err instanceof CliHttpError) {
+      stderr(JSON.stringify({ error: err.message, status: err.status, body: err.body }, null, 2));
+      return 1;
     }
-    case "providers": {
-      const res = await fetch(`${workerUrl}/v1/providers`);
-      console.log(JSON.stringify(await res.json(), null, 2));
-      break;
-    }
-    case "pair": {
-      const res = await fetch(`${workerUrl}/v1/pair`, { method: "POST" });
-      console.log(JSON.stringify(await res.json(), null, 2));
-      break;
-    }
-    case "pair-complete": {
-      const code = rest[0];
-      if (!code) {
-        console.error("usage: botbox pair-complete <code>");
-        process.exit(2);
-      }
-      const res = await fetch(`${workerUrl}/v1/pair/complete`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code }),
-      });
-      console.log(JSON.stringify(await res.json(), null, 2));
-      break;
-    }
-    case "runner-status": {
-      const res = await fetch(`${workerUrl}/v1/health`);
-      console.log({
-        worker: await res.json(),
-        hint: "runner connects via /v1/runner/ws?team=<id> with BOTBOX_TEAM_ID + BOTBOX_RUNNER_TOKEN",
-      });
-      break;
-    }
-    default:
-      console.log(`botbox <health|providers|pair|pair-complete|runner-status>
-  BOTBOX_WORKER_URL=${workerUrl}`);
-      process.exit(cmd ? 2 : 0);
+    stderr(err instanceof Error ? err.message : String(err));
+    return 1;
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  runCli(Bun.argv.slice(2)).then((code) => {
+    if (code !== 0) process.exit(code);
+  });
+}
+
+export { USAGE };

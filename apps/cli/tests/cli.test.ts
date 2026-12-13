@@ -1,0 +1,111 @@
+import { describe, expect, test } from "bun:test";
+import { parseArgs } from "../src/args.ts";
+import { runCli } from "../src/cli.ts";
+
+describe("parseArgs", () => {
+  test("reads global --json --team and command options", () => {
+    const parsed = parseArgs(
+      ["--json", "--team", "ops", "files", "put", "--agent", "agent_1", "--name", "a.txt"],
+      {},
+    );
+    expect(parsed.flags.json).toBe(true);
+    expect(parsed.flags.team).toBe("ops");
+    expect(parsed.positionals).toEqual(["files", "put"]);
+    expect(parsed.options.agent).toBe("agent_1");
+    expect(parsed.options.name).toBe("a.txt");
+  });
+
+  test("defaults team from env", () => {
+    const parsed = parseArgs(["health"], { BOTBOX_TEAM_ID: "team-a", BOTBOX_WORKER_URL: "http://w/" });
+    expect(parsed.flags.team).toBe("team-a");
+    expect(parsed.flags.workerUrl).toBe("http://w");
+  });
+});
+
+describe("runCli", () => {
+  test("health prints JSON when --json", async () => {
+    const lines: string[] = [];
+    const code = await runCli(["--json", "health"], {
+      fetch: (async () =>
+        new Response(JSON.stringify({ ok: true, env: "test" }), {
+          headers: { "content-type": "application/json" },
+        })) as typeof fetch,
+      stdout: (line) => lines.push(line),
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(JSON.parse(lines.join("\n"))).toEqual({ ok: true, env: "test" });
+  });
+
+  test("teams create posts label", async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const code = await runCli(["--json", "teams", "create", "--label", "Ops"], {
+      fetch: (async (input, init) => {
+        const url = String(input);
+        calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+        return new Response(
+          JSON.stringify({
+            id: "team-ops",
+            label: "Ops",
+            joinToken: "tok",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }) as typeof fetch,
+      stdout: () => {},
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(calls[0]?.url).toContain("/v1/teams");
+    expect(calls[0]?.body).toEqual({ label: "Ops" });
+  });
+
+  test("queue approve includes teamId", async () => {
+    const bodies: unknown[] = [];
+    const code = await runCli(["--team", "ops", "queue", "approve", "task_1"], {
+      fetch: (async (_input, init) => {
+        bodies.push(init?.body ? JSON.parse(String(init.body)) : null);
+        return new Response(JSON.stringify({ ok: true, taskId: "task_1", status: "approved" }), {
+          status: 202,
+        });
+      }) as typeof fetch,
+      stdout: () => {},
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(bodies[0]).toEqual({ teamId: "ops" });
+  });
+
+  test("unknown command exits 2", async () => {
+    const err: string[] = [];
+    const code = await runCli(["nope"], {
+      stdout: () => {},
+      stderr: (line) => err.push(line),
+    });
+    expect(code).toBe(2);
+    expect(err[0]).toContain("unknown command");
+  });
+
+  test("chat streams SSE deltas", async () => {
+    const out: string[] = [];
+    const sse = [
+      "data: {\"type\":\"delta\",\"text\":\"hi\"}\n\n",
+      "data: {\"type\":\"done\"}\n\n",
+    ].join("");
+    const code = await runCli(
+      ["chat", "--agent", "agent_1", "--provider", "default_openai", "--message", "hello"],
+      {
+        fetch: (async () =>
+          new Response(sse, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          })) as typeof fetch,
+        stdout: (line) => out.push(line),
+        stderr: () => {},
+      },
+    );
+    expect(code).toBe(0);
+    expect(out.join("")).toContain("hi");
+  });
+});

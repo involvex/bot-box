@@ -4,9 +4,10 @@
 
 ## Later
 
-- [ ] ACP or CLI adapter when a provider cannot use OpenAI-compatible chat or the OpenCode session API
+- [ ] ACP adapter when a provider cannot use OpenAI-compatible chat, OpenCode session API, or cli-process
 - [ ] Embedded browser when this Rune pin grows a webview slot
 - [ ] R2 blob store for cloud-only agents (no runner workspace)
+- [ ] Share operator CLI + cli-process provider: free announcement draft in SHARE.md
 - [ ] Share 32 MiB streamed file frames: free announcement draft in SHARE.md
 - [ ] Share team tunnels: free announcement draft in SHARE.md
 - [ ] Share file byte transfer: free announcement draft in SHARE.md
@@ -31,7 +32,7 @@
 - [x] File byte transfer (not only metadata)
 - [x] OpenCode as full workspace agent (beyond local OpenAI gateway)
 - [x] Wire Rune client to live `/v1/chat/stream` (SSE)
-- [x] ACP/CLI adapters: not added; chat completions and the OpenCode session API cover the current presets
+- [x] OpenAI-compatible + OpenCode workspace drivers cover cloud/local chat presets
 - [x] Desktop chrome: the shell draws a draggable caption band and clears Rune's window controls
 - [x] Marketplace v0: D1 listings + list/get/install APIs; Rune Market tab installs agent templates
 - [x] Editable prompt field in the Rune shell (Send uses typed text; empty prompt does not invent a message)
@@ -41,3 +42,5 @@
 - [x] Marketplace review-queue submissions: Market tab submit (agents/plugins/skills) + pending Approve/Reject that promotes into listings
 - [x] Team tunnels: per-team SessionHub + join tokens (one runner per team); web mint + Rune team strip (no WebRTC)
 - [x] Raise file cap to 32 MiB with streamed `file_put_chunk` frames (runner still holds bytes; no R2 yet)
+- [x] Operator `botbox` CLI: `--json` / `--team` for health, teams, files, market, queue, chat, msg
+- [x] CLI process provider adapter: `cli-local` preset + runner `BOTBOX_CLI_PROVIDER` (ACP still Later)

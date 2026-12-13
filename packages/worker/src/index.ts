@@ -161,6 +161,7 @@ function driverFor(presetId: string): ProviderDriver {
     case "gemini":
     case "xai":
     case "opencode-local":
+    case "cli-local":
     case "custom":
       return getPreset(presetId).driver;
     default:
