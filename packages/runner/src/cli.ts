@@ -159,8 +159,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
           (msg.driver == null && msg.presetId === "opencode-local");
         const useCliProcess =
           msg.driver === "cli-process" || (msg.driver == null && msg.presetId === "cli-local");
-        const useAcp =
-          msg.driver === "acp" || (msg.driver == null && msg.presetId === "acp-local");
+        const useAcp = msg.driver === "acp" || (msg.driver == null && msg.presetId === "acp-local");
         if (useOpenCode) {
           await streamOpenCodeWorkspace({
             baseUrl,

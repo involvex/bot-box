@@ -10,7 +10,7 @@
     "build:force": "turbo run build --force",
     "dev": "turbo run dev --parallel",
     "test": "turbo run test",
-    "lint": "turbo run lint",
+    "lint": "bun fmt --check",
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",
     "check": "turbo run check"

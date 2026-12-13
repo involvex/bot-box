@@ -6,6 +6,8 @@
  * Env:
  *   FAKE_ACP_ASK=1 — emit session/request_permission and wait for selected/cancelled
  */
+export {};
+
 const decoder = new TextDecoder();
 let buffer = "";
 let sessionId = "acp_ses_test";

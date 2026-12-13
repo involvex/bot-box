@@ -27,7 +27,6 @@
     "test": {
       "dependsOn": ["^build"]
     },
-    "lint": {},
     "check": {
       "dependsOn": ["^build"]
     }
