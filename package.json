@@ -13,7 +13,8 @@
     "lint": "bun fmt --check",
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",
-    "check": "turbo run check"
+    "check": "turbo run check",
+    "smoke": "bun run ./scripts/hybrid-smoke.ts"
   },
   "devDependencies": {
     "turbo": "^2.5.4",

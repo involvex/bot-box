@@ -4,8 +4,8 @@
 
 ## Later
 
-- [ ] Local hybrid smoke script (worker + runner + health)
 - [ ] Shell file browser (list/pull runner workspace files; no R2)
+- [ ] Share local hybrid smoke: free announcement draft in SHARE.md
 - [ ] Share Non-Windows Pair open-in-browser: free announcement draft in SHARE.md
 - [ ] Share ACP adapter: free announcement draft in SHARE.md
 - [ ] Share embedded Pair browser: free announcement draft in SHARE.md
@@ -53,3 +53,4 @@
 - [x] Embedded Pair browser: Windows `NativeView` + wry loads `apps/web` (`BOTBOX_PAIRING_URL`); other platforms show fallback
 - [x] ACP adapter: `acp-local` preset + runner `BOTBOX_ACP_PROVIDER` (stdio JSON-RPC); stable Android debug keystore + `bun run build:force`
 - [x] Non-Windows Pair tab: Open in browser (`Tx::open_url`) + Android loopback hint
+- [x] Local hybrid smoke script (worker + runner + health)

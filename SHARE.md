@@ -199,3 +199,15 @@ Anyone typing prompts in the Bot-Box desktop or Android shell.
 The prompt bar is a real text field now. Type your message, then press Send or Return. An empty field no longer invents a canned “summarize the workspace” sentence — it asks you to type first.
 
 Repo: https://github.com/involvex/bot-box
+
+## Local hybrid smoke
+
+### Audience
+
+Someone who just cloned Bot-Box and wants a one-command proof that the worker and runner talk to each other before opening the shell.
+
+### Announcement
+
+`bun run smoke` boots a local wrangler worker and a runner, checks `/v1/health`, waits until the default team reports `runnerStatus: connected`, then tears everything down. Default port is `18787` so it does not collide with a worker already on `8787`.
+
+Repo: https://github.com/involvex/bot-box
