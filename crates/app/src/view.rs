@@ -1,7 +1,7 @@
 //! Hot-patchable Bot-Box shell. Prefer editing function bodies under `rune dev`.
 
 use rune::{Cx, El, Spring, TextStyle, col, el, row, spacer, text};
-use rune_kit::{Button, Kit};
+use rune_kit::{Button, Kit, TextInput};
 
 use crate::State;
 
@@ -365,27 +365,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(text(stream_body).font(FONT_MONO).color(k.c.text_base)),
         )
         .child(
-            row()
-                .key("prompt-bar")
-                .w_full()
-                .h(40.0)
-                .px(12.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS)
-                .fill(k.c.bg_base)
-                .border(1.0, k.c.border_muted)
-                .child(
-                    text(if !s.prompt.is_empty() {
-                        s.prompt.as_str()
-                    } else if compact {
-                        "Message"
-                    } else {
-                        "Prompt"
-                    })
-                    .font(FONT_UI)
-                    .color(k.c.text_muted),
-                ),
+            TextInput::new(&s.prompt)
+                .placeholder(if compact { "Message" } else { "Prompt" })
+                .label("Prompt")
+                .width(None)
+                .height(40.0)
+                .on_edit(|s: &mut State| &mut s.prompt)
+                .on_submit(|s: &mut State, _| crate::stream::begin_turn(s))
+                .build(&k)
+                .key("prompt-input"),
         );
 
     let market_cards = if s.market_listings.is_empty() {
