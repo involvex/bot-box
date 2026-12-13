@@ -5,7 +5,7 @@
 ## Later
 
 - [ ] ACP or CLI adapter when a provider cannot use OpenAI-compatible chat or the OpenCode session API
-- [ ] Embedded browser / richer desktop chrome
+- [ ] Embedded browser when this Rune pin grows a webview slot
 - [ ] Marketplace / team tunnels (OpenBot-parity extras)
 - [ ] Raise the 1 MiB file cap with streamed frames or R2 for cloud-only agents
 - [ ] Share file byte transfer: free announcement draft in SHARE.md
@@ -13,6 +13,7 @@
 - [ ] Share OpenCode workspace agent: free announcement draft in SHARE.md
 - [ ] Editable prompt field in the Rune shell (Send currently uses the canned sentence when the prompt is empty)
 - [ ] Share live chat stream: free announcement draft in SHARE.md
+- [ ] Share desktop chrome: free announcement draft in SHARE.md
 
 ## Done
 
@@ -26,3 +27,4 @@
 - [x] OpenCode as full workspace agent (beyond local OpenAI gateway)
 - [x] Wire Rune client to live `/v1/chat/stream` (SSE)
 - [x] ACP/CLI adapters: not added; chat completions and the OpenCode session API cover the current presets
+- [x] Desktop chrome: the shell draws a draggable caption band and clears Rune's window controls

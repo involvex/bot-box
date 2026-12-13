@@ -36,3 +36,13 @@ Someone running the Bot-Box worker on their own machine who wants the desktop or
 Send in the Bot-Box shell now posts to the worker's `/v1/chat/stream` endpoint and appends SSE deltas, tool calls, and errors as they arrive. The client only talks to loopback or a private LAN address (`BOTBOX_WORKER_URL`, default `http://127.0.0.1:8787`). Start the worker, run the desktop app, and press Send.
 
 Repo: https://github.com/involvex/bot-box
+
+## Desktop chrome
+
+### Audience
+Someone running the Bot-Box desktop app who wants the window to move like a normal desktop window.
+
+### Announcement
+The desktop shell now draws its own caption band. Drag that band to move the window. The title stays clear of the macOS traffic lights and the Windows caption buttons. Android still uses the in-app toolbar title. This Rune revision has no embedded browser.
+
+Repo: https://github.com/involvex/bot-box
