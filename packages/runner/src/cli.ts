@@ -125,6 +125,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
         owner?: string;
         index?: number;
         dataBase64?: string;
+        text?: string;
         last?: boolean;
         presetId?: string;
         driver?: string;

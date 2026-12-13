@@ -680,6 +680,69 @@ export default {
       }
     }
 
+    if (path === "/v1/workspace/files" && request.method === "POST") {
+      const body = (await request.json().catch(() => ({}))) as {
+        agentId?: string;
+        name?: string;
+        text?: string;
+        dataBase64?: string;
+        teamId?: string;
+      };
+      let teamId: string;
+      let agentId: string;
+      let name: string;
+      try {
+        teamId = resolveTeamId(body.teamId);
+        agentId = assertAgentId(body.agentId ?? "");
+        name = assertWorkspaceRelative(body.name ?? "");
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "invalid_request" },
+          { status: 400 },
+        );
+      }
+      const hasText = typeof body.text === "string";
+      const hasB64 = typeof body.dataBase64 === "string";
+      if (hasText === hasB64) {
+        return json({ error: "provide text or dataBase64" }, { status: 400 });
+      }
+      try {
+        const rpc = await hubStub(env, teamId).fetch("https://hub/runner/rpc", {
+          method: "POST",
+          body: JSON.stringify({
+            kind: "file_write",
+            agentId,
+            name,
+            ...(hasText ? { text: body.text } : { dataBase64: body.dataBase64 }),
+          }),
+        });
+        const result = (await rpc.json()) as {
+          ok?: boolean;
+          name?: string;
+          size?: number;
+          error?: string;
+        };
+        if (!rpc.ok) {
+          return json({ error: result.error ?? "runner_unavailable" }, { status: rpc.status });
+        }
+        if (result.ok === false) {
+          return json({ error: result.error ?? "file rejected" }, { status: 400 });
+        }
+        return json(
+          {
+            ok: true,
+            agentId,
+            teamId,
+            name: result.name ?? name,
+            size: result.size ?? 0,
+          },
+          { status: 201 },
+        );
+      } catch {
+        return json({ error: "runner_unavailable" }, { status: 503 });
+      }
+    }
+
     if (path === "/v1/workspace/files/content" && request.method === "GET") {
       let teamId: string;
       let agentId: string;

@@ -4,6 +4,7 @@
 
 ## Later
 
+- [ ] Share files upload + smoke: free announcement draft in SHARE.md
 - [ ] Share shell file browser: free announcement draft in SHARE.md
 - [ ] Share local hybrid smoke: free announcement draft in SHARE.md
 - [ ] Share Non-Windows Pair open-in-browser: free announcement draft in SHARE.md
@@ -55,3 +56,4 @@
 - [x] Non-Windows Pair tab: Open in browser (`Tx::open_url`) + Android loopback hint
 - [x] Local hybrid smoke script (worker + runner + health)
 - [x] Shell file browser (list/pull runner workspace files; no R2)
+- [x] Files upload + smoke coverage (workspace put + hybrid smoke list/read)

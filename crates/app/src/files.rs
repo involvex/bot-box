@@ -68,7 +68,20 @@ enum FileNote {
         body: String,
         status: String,
     },
+    Uploaded {
+        name: String,
+        size: u64,
+        prefix: String,
+    },
     Failed(String),
+}
+
+#[derive(Deserialize)]
+struct WriteResponse {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    size: u64,
 }
 
 struct FileInbox {
@@ -103,6 +116,7 @@ pub fn poll(state: &mut State) -> bool {
     if notes.is_empty() {
         return false;
     }
+    let mut relist: Option<String> = None;
     for note in notes {
         match note {
             FileNote::List { items, prefix } => {
@@ -115,10 +129,18 @@ pub fn poll(state: &mut State) -> bool {
                 state.files_preview = body;
                 state.files_status = status;
             }
+            FileNote::Uploaded { name, size, prefix } => {
+                state.files_status = format!("Wrote {name} ({size} B)");
+                state.files_preview_name = name;
+                relist = Some(prefix);
+            }
             FileNote::Failed(message) => {
                 state.files_status = format!("error: {message}");
             }
         }
+    }
+    if let Some(prefix) = relist {
+        list(state, prefix);
     }
     true
 }
@@ -165,7 +187,7 @@ pub fn pull(state: &mut State, name: String) {
             url_encode(&name),
             url_encode(&team_id),
         );
-        match http_json(&endpoint, "GET", &path) {
+        match http_json(&endpoint, "GET", &path, None) {
             Ok(raw) => match serde_json::from_str::<ContentResponse>(&raw) {
                 Ok(body) => {
                     let status = if body.truncated {
@@ -179,6 +201,70 @@ pub fn pull(state: &mut State, name: String) {
                         status,
                     });
                 }
+                Err(err) => note(FileNote::Failed(err.to_string())),
+            },
+            Err(err) => note(FileNote::Failed(err)),
+        }
+    });
+}
+
+/// Upload UTF-8 text into the current folder via sync workspace RPC (≤512 KiB).
+pub fn upload(state: &mut State) {
+    if is_busy() {
+        return;
+    }
+    let name_raw = state.files_upload_name.text.trim().to_string();
+    let body_text = state.files_upload_body.text.clone();
+    if name_raw.is_empty() {
+        state.files_status = "error: upload name is empty".into();
+        return;
+    }
+    let name = if state.files_prefix.is_empty() {
+        name_raw
+    } else {
+        format!("{}/{}", state.files_prefix.trim_matches('/'), name_raw)
+    };
+    let agent_id = match state.agents.get(state.agent_index) {
+        Some(agent) => agent.id.clone(),
+        None => {
+            state.files_status = "error: no agent selected".into();
+            return;
+        }
+    };
+    let endpoint = match parse_worker_url(&state.worker_url) {
+        Ok(endpoint) => endpoint,
+        Err(message) => {
+            state.files_status = format!("error url: {message}");
+            return;
+        }
+    };
+    let team_id = state.team_id.clone();
+    let prefix = state.files_prefix.clone();
+    set_busy(true);
+    state.files_status = format!("Writing {name}…");
+    std::thread::spawn(move || {
+        let payload = serde_json::json!({
+            "agentId": agent_id,
+            "name": name,
+            "text": body_text,
+            "teamId": team_id,
+        });
+        match http_json(
+            &endpoint,
+            "POST",
+            "/v1/workspace/files",
+            Some(payload.to_string()),
+        ) {
+            Ok(raw) => match serde_json::from_str::<WriteResponse>(&raw) {
+                Ok(body) => note(FileNote::Uploaded {
+                    name: if body.name.is_empty() {
+                        name
+                    } else {
+                        body.name
+                    },
+                    size: body.size,
+                    prefix,
+                }),
                 Err(err) => note(FileNote::Failed(err.to_string())),
             },
             Err(err) => note(FileNote::Failed(err)),
@@ -221,7 +307,7 @@ fn list(state: &mut State, prefix: String) {
             path.push_str("&prefix=");
             path.push_str(&url_encode(&prefix));
         }
-        match http_json(&endpoint, "GET", &path) {
+        match http_json(&endpoint, "GET", &path, None) {
             Ok(raw) => match serde_json::from_str::<ListResponse>(&raw) {
                 Ok(body) => note(FileNote::List {
                     items: body
@@ -294,7 +380,12 @@ fn url_encode(value: &str) -> String {
     out
 }
 
-fn http_json(endpoint: &WorkerEndpoint, method: &str, path: &str) -> Result<String, String> {
+fn http_json(
+    endpoint: &WorkerEndpoint,
+    method: &str,
+    path: &str,
+    body: Option<String>,
+) -> Result<String, String> {
     let addr = format!("{}:{}", endpoint.host, endpoint.port);
     let mut targets = addr.to_socket_addrs().map_err(|err| err.to_string())?;
     let target = targets.next().ok_or("worker address did not resolve")?;
@@ -308,12 +399,25 @@ fn http_json(endpoint: &WorkerEndpoint, method: &str, path: &str) -> Result<Stri
         .map_err(|err| err.to_string())?;
 
     let host_header = format!("{}:{}", endpoint.host, endpoint.port);
-    let header = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
-    );
+    let payload = body.unwrap_or_default();
+    let header = if payload.is_empty() {
+        format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
+        )
+    } else {
+        format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            payload.len(),
+        )
+    };
     stream
         .write_all(header.as_bytes())
         .map_err(|err| err.to_string())?;
+    if !payload.is_empty() {
+        stream
+            .write_all(payload.as_bytes())
+            .map_err(|err| err.to_string())?;
+    }
 
     let mut raw = Vec::new();
     loop {
@@ -340,7 +444,10 @@ fn http_json(endpoint: &WorkerEndpoint, method: &str, path: &str) -> Result<Stri
         .ok_or("files response had no headers")?;
     let header_text = String::from_utf8_lossy(&raw[..header_end]).to_string();
     let status_line = header_text.lines().next().unwrap_or("");
-    let status_ok = status_line.contains(" 200 ") || status_line.ends_with(" 200");
+    let status_ok = status_line.contains(" 200 ")
+        || status_line.ends_with(" 200")
+        || status_line.contains(" 201 ")
+        || status_line.ends_with(" 201");
     if !status_ok {
         let body = String::from_utf8_lossy(&raw[header_end + 4..]);
         if let Ok(err) = serde_json::from_str::<serde_json::Value>(&body) {

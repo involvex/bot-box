@@ -58,6 +58,8 @@ pub struct State {
     pub files_status: String,
     pub files_preview_name: String,
     pub files_preview: String,
+    pub files_upload_name: TextEdit,
+    pub files_upload_body: TextEdit,
 }
 
 impl Default for State {
@@ -105,6 +107,8 @@ impl Default for State {
             files_status: "Open Files to list the selected agent workspace".into(),
             files_preview_name: String::new(),
             files_preview: String::new(),
+            files_upload_name: TextEdit::new("note.txt"),
+            files_upload_body: TextEdit::new(""),
         }
     }
 }

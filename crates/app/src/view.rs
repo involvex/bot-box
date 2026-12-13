@@ -791,6 +791,47 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(rows)
             .child(
                 col()
+                    .key("files-upload")
+                    .w_full()
+                    .gap(8.0)
+                    .padding(8.0)
+                    .radius(RADIUS)
+                    .fill(k.c.layer_01)
+                    .border(1.0, k.c.border_muted)
+                    .child(
+                        text("Put text file (sync, ≤512 KiB)")
+                            .font(FONT_UI_SEMIBOLD)
+                            .color(k.c.text_base),
+                    )
+                    .child(
+                        TextInput::new(&s.files_upload_name)
+                            .placeholder("name.txt")
+                            .label("Name")
+                            .width(None)
+                            .height(36.0)
+                            .on_edit(|st: &mut State| &mut st.files_upload_name)
+                            .build(&k)
+                            .key("files-upload-name"),
+                    )
+                    .child(
+                        TextInput::new(&s.files_upload_body)
+                            .placeholder("File contents")
+                            .label("Body")
+                            .width(None)
+                            .height(72.0)
+                            .on_edit(|st: &mut State| &mut st.files_upload_body)
+                            .build(&k)
+                            .key("files-upload-body"),
+                    )
+                    .child(
+                        Button::new("Put")
+                            .on_press(|st: &mut State| crate::files::upload(st))
+                            .build(&k)
+                            .key("files-upload-put"),
+                    ),
+            )
+            .child(
+                col()
                     .key("files-preview")
                     .w_full()
                     .gap(4.0)
