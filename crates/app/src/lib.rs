@@ -288,6 +288,23 @@ mod tests {
         assert!(rt.find("market-card-0").is_some());
         assert!(rt.find("market-install-0").is_some());
     }
+
+    #[test]
+    fn market_skill_card_targets_selected_agent() {
+        let mut state = State::default();
+        state.screen = 1;
+        state.market_listings = vec![marketplace::MarketListing {
+            id: "listing_skill_notes".into(),
+            slug: "workspace-notes".into(),
+            title: "Workspace notes".into(),
+            summary: "Keep notes".into(),
+            category: "skills".into(),
+        }];
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("market-card-0").is_some());
+        assert!(rt.find("market-install-0").is_some());
+    }
 }
 
 #[cfg(target_os = "android")]

@@ -6,6 +6,7 @@ import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.
 import { FileIngress, handleFileCommand } from "./files.ts";
 import { OpenCodeAskQueue, streamOpenCodeWorkspace } from "./opencode-agent.ts";
 import { handlePluginInstall } from "./plugins.ts";
+import { handleSkillInstall } from "./skills.ts";
 
 type RunnerConfig = {
   workerUrl: string;
@@ -119,6 +120,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
       };
 
       if (handlePluginInstall(config.workspaceRoot, msg, send)) return;
+      if (handleSkillInstall(config.workspaceRoot, msg, send)) return;
       if (await handleFileCommand(config.workspaceRoot, ingress, msg, send)) return;
 
       if (msg.kind === "chat_stream") {

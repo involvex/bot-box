@@ -31,6 +31,25 @@ describe("marketplace listing shape", () => {
     ).toBe(true);
   });
 
+  test("accepts a skill listing with SKILL.md", () => {
+    expect(
+      isMarketplaceListing({
+        id: "listing_skill_notes",
+        slug: "workspace-notes",
+        title: "Workspace notes",
+        summary: "Keep a short notes file",
+        category: "skills",
+        files: [
+          {
+            path: "SKILL.md",
+            content: "---\nname: Workspace notes\ndescription: Keep notes\n---\n\nWrite notes.\n",
+          },
+        ],
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ).toBe(true);
+  });
+
   test("rejects plugins without files", () => {
     expect(
       isMarketplaceListing({
@@ -52,7 +71,7 @@ describe("marketplace listing shape", () => {
         slug: "x",
         title: "x",
         summary: "x",
-        category: "skills",
+        category: "review",
         instructions: "",
         defaultProviderProfileId: "profile_openai",
         createdAt: "2026-01-01T00:00:00.000Z",

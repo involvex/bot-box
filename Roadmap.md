@@ -7,7 +7,7 @@
 - [ ] ACP or CLI adapter when a provider cannot use OpenAI-compatible chat or the OpenCode session API
 - [ ] Embedded browser when this Rune pin grows a webview slot
 - [ ] Team tunnels (per-team SessionHub / multi-runner join; WebRTC not in scope yet)
-- [ ] Marketplace skills and review-queue submissions
+- [ ] Marketplace review-queue submissions
 - [ ] Raise the 1 MiB file cap with streamed frames or R2 for cloud-only agents
 - [ ] Share file byte transfer: free announcement draft in SHARE.md
 - [ ] Share OpenCode workspace agent: free announcement draft in SHARE.md
@@ -17,6 +17,7 @@
 - [ ] Share editable prompt: free announcement draft in SHARE.md
 - [ ] Share OpenCode ask replies: free announcement draft in SHARE.md
 - [ ] Share marketplace plugins: free announcement draft in SHARE.md
+- [ ] Share marketplace skills: free announcement draft in SHARE.md
 
 ## Done
 
@@ -35,3 +36,4 @@
 - [x] Editable prompt field in the Rune shell (Send uses typed text; empty prompt does not invent a message)
 - [x] Reply to OpenCode permission prompts from the queue when approval mode is ask
 - [x] Marketplace plugins: install writes OpenCode plugin files under `.opencode/plugins/<slug>/` on the selected agent runner workspace
+- [x] Marketplace skills: install writes OpenCode skill packs under `.opencode/skills/<slug>/` on the selected agent runner workspace
