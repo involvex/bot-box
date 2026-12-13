@@ -412,14 +412,11 @@ export function assertMarketplaceSlug(slug: string): string {
 export function submissionFromRow(row: Record<string, unknown>): MarketplaceSubmission {
   const listing = listingFromRow(row);
   const statusRaw = String(row.status ?? "pending");
-  const status =
-    statusRaw === "approved" || statusRaw === "rejected" ? statusRaw : "pending";
+  const status = statusRaw === "approved" || statusRaw === "rejected" ? statusRaw : "pending";
   const reviewedAt = row.reviewedAt ?? row.reviewed_at;
   const meta = {
     status: status as MarketplaceSubmission["status"],
-    ...(typeof reviewedAt === "string" && reviewedAt
-      ? { reviewedAt: String(reviewedAt) }
-      : {}),
+    ...(typeof reviewedAt === "string" && reviewedAt ? { reviewedAt: String(reviewedAt) } : {}),
   };
   if (listing.category === "plugins") {
     return { ...listing, ...meta };

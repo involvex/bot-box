@@ -16,7 +16,10 @@ describe("parseArgs", () => {
   });
 
   test("defaults team from env", () => {
-    const parsed = parseArgs(["health"], { BOTBOX_TEAM_ID: "team-a", BOTBOX_WORKER_URL: "http://w/" });
+    const parsed = parseArgs(["health"], {
+      BOTBOX_TEAM_ID: "team-a",
+      BOTBOX_WORKER_URL: "http://w/",
+    });
     expect(parsed.flags.team).toBe("team-a");
     expect(parsed.flags.workerUrl).toBe("http://w");
   });
@@ -89,10 +92,7 @@ describe("runCli", () => {
 
   test("chat streams SSE deltas", async () => {
     const out: string[] = [];
-    const sse = [
-      "data: {\"type\":\"delta\",\"text\":\"hi\"}\n\n",
-      "data: {\"type\":\"done\"}\n\n",
-    ].join("");
+    const sse = ['data: {"type":"delta","text":"hi"}\n\n', 'data: {"type":"done"}\n\n'].join("");
     const code = await runCli(
       ["chat", "--agent", "agent_1", "--provider", "default_openai", "--message", "hello"],
       {

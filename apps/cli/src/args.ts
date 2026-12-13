@@ -83,7 +83,10 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
   return { flags, positionals, options };
 }
 
-export function optString(options: Record<string, string | boolean>, key: string): string | undefined {
+export function optString(
+  options: Record<string, string | boolean>,
+  key: string,
+): string | undefined {
   const value = options[key];
   return typeof value === "string" ? value : undefined;
 }

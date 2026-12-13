@@ -13,9 +13,9 @@ describe("plugin install paths", () => {
   });
 
   test("rejects path escape in file path", () => {
-    expect(() =>
-      pluginInstallPaths("cite-short", [{ path: "../evil.ts", content: "x" }]),
-    ).toThrow("invalid file name");
+    expect(() => pluginInstallPaths("cite-short", [{ path: "../evil.ts", content: "x" }])).toThrow(
+      "invalid file name",
+    );
   });
 });
 
@@ -32,7 +32,10 @@ describe("installPluginFiles", () => {
         ".opencode/plugins/cite-short/README.md",
       ]);
       expect(
-        readFileSync(join(root, "agent_1", ".opencode", "plugins", "cite-short", "index.ts"), "utf8"),
+        readFileSync(
+          join(root, "agent_1", ".opencode", "plugins", "cite-short", "index.ts"),
+          "utf8",
+        ),
       ).toBe("export default 1\n");
     } finally {
       rmSync(root, { recursive: true, force: true });

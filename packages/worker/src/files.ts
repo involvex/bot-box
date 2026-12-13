@@ -54,7 +54,9 @@ export async function planFileUpload(
     const agentId = assertAgentId(input.agentId ?? "");
     const name = assertWorkspaceRelative(input.name ?? "");
     const owner = input.owner?.trim() || agentId;
-    const fileId = input.fileId ? assertFileId(input.fileId) : `file_${crypto.randomUUID().slice(0, 8)}`;
+    const fileId = input.fileId
+      ? assertFileId(input.fileId)
+      : `file_${crypto.randomUUID().slice(0, 8)}`;
     if (!Array.isArray(input.chunks) || input.chunks.length === 0) {
       return { ok: false, status: 400, error: "no chunks" };
     }

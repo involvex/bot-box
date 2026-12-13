@@ -26,14 +26,14 @@ cargo xtask android --abi arm64-v8a
 
 ## Layout
 
-| Path | Role |
-| --- | --- |
-| `crates/app` | Shared Rune UI (`view.rs`) |
-| `crates/desktop` | Desktop binary |
-| `mobile/android` | Manifest + icons |
-| `packages/protocol` | Shared events + presets |
-| `packages/worker` | Cloudflare Worker |
-| `packages/runner` | Self-host daemon |
-| `apps/web` | Pairing + health only |
-| `apps/cli` | `botbox` CLI |
+| Path                           | Role                                 |
+| ------------------------------ | ------------------------------------ |
+| `crates/app`                   | Shared Rune UI (`view.rs`)           |
+| `crates/desktop`               | Desktop binary                       |
+| `mobile/android`               | Manifest + icons                     |
+| `packages/protocol`            | Shared events + presets              |
+| `packages/worker`              | Cloudflare Worker                    |
+| `packages/runner`              | Self-host daemon                     |
+| `apps/web`                     | Pairing + health only                |
+| `apps/cli`                     | `botbox` CLI                         |
 | `apps/desktop` / `apps/mobile` | Bun script wrappers for rune / xtask |

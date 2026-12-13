@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import worker from "../src/index.ts";
-import {
-  createTeam,
-  joinTokenMatches,
-  resetMemoryTeams,
-  resolveTeamId,
-} from "../src/teams.ts";
+import { createTeam, joinTokenMatches, resetMemoryTeams, resolveTeamId } from "../src/teams.ts";
 
 describe("team helpers", () => {
   test("resolveTeamId defaults to global", () => {
@@ -75,10 +70,7 @@ describe("team routes", () => {
     expect(body.label).toBe("Ops desk");
     expect(body.joinToken.length).toBeGreaterThan(8);
 
-    const get = await worker.fetch(
-      new Request("http://localhost/v1/teams/team-ops-desk"),
-      env,
-    );
+    const get = await worker.fetch(new Request("http://localhost/v1/teams/team-ops-desk"), env);
     expect(get.status).toBe(200);
     const one = (await get.json()) as { runnerStatus: string; joinToken: string };
     expect(one.runnerStatus).toBe("disconnected");

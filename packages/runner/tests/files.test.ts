@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decodeFileChunks, encodeFileTransfer, type BotBoxEvent, type FileChunkEvent } from "@botbox/protocol";
+import {
+  decodeFileChunks,
+  encodeFileTransfer,
+  type BotBoxEvent,
+  type FileChunkEvent,
+} from "@botbox/protocol";
 import { FileIngress, handleFileCommand, workspaceFilePath } from "../src/files.ts";
 
 function chunkEvents(events: BotBoxEvent[]): FileChunkEvent[] {
@@ -45,9 +50,15 @@ describe("workspace files", () => {
           (event) => sent.push(event),
         );
       }
-      const onDisk = new Uint8Array(readFileSync(workspaceFilePath(root, "agent_1", "nested/notes.bin")));
+      const onDisk = new Uint8Array(
+        readFileSync(workspaceFilePath(root, "agent_1", "nested/notes.bin")),
+      );
       expect(onDisk).toEqual(bytes);
-      expect(sent[0]).toMatchObject({ type: "file_meta", size: bytes.length, sha256: encoded.meta.sha256 });
+      expect(sent[0]).toMatchObject({
+        type: "file_meta",
+        size: bytes.length,
+        sha256: encoded.meta.sha256,
+      });
       expect(decodeFileChunks(chunkEvents(sent))).toEqual(bytes);
 
       sent.length = 0;

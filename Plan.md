@@ -17,12 +17,12 @@ Cloudflare Worker (packages/worker)
         └── OpenCode workspace agent, or a local OpenAI-compatible base URL
 ```
 
-| Schicht | Stack | Aufgabe |
-| --- | --- | --- |
-| Native UI | Rust, `rune`, `rune-kit`, `rune_theme_opencode` | Agents, Provider-Wahl, Stream, Queue, Marketplace, Runner-Badge |
-| Build & Dev | `rune-cli`, `cargo xtask android`, Bun + Turbo | Hot-patch Views, Pin-Checks, APKs, JS-Pakete |
-| Edge Backend | Bun, Cloudflare Workers, D1, Durable Objects | Streaming, Sync, Auth/Pairing, cloud Provider-Proxy |
-| Self-Host Node | Bun Daemon | Lokale Execution, OpenCode/Gateway, Workspace, Approval-Queue |
+| Schicht        | Stack                                           | Aufgabe                                                         |
+| -------------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| Native UI      | Rust, `rune`, `rune-kit`, `rune_theme_opencode` | Agents, Provider-Wahl, Stream, Queue, Marketplace, Runner-Badge |
+| Build & Dev    | `rune-cli`, `cargo xtask android`, Bun + Turbo  | Hot-patch Views, Pin-Checks, APKs, JS-Pakete                    |
+| Edge Backend   | Bun, Cloudflare Workers, D1, Durable Objects    | Streaming, Sync, Auth/Pairing, cloud Provider-Proxy             |
+| Self-Host Node | Bun Daemon                                      | Lokale Execution, OpenCode/Gateway, Workspace, Approval-Queue   |
 
 ### Routing pro Agent
 
@@ -33,13 +33,13 @@ Cloudflare Worker (packages/worker)
 
 Ein Treiber `openai-compatible` (Chat Completions + SSE). Presets unterscheiden sich nur durch `baseUrl`, Modell-ID und Secret-Namen:
 
-| Preset | Base URL (Referenz) | Secret-Name |
-| --- | --- | --- |
-| OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
-| Kilo Gateway | `https://ai-gateway.kilo.ai/api/v1` | `KILO_API_KEY` |
-| Gemini | Google OpenAI-compatible endpoint (bei Implementierung gegen aktuelle Doku) | `GEMINI_API_KEY` |
-| xAI | `https://api.x.ai/v1` | `XAI_API_KEY` |
-| Custom | freie Base-URL | konfigurierbar |
+| Preset       | Base URL (Referenz)                                                         | Secret-Name      |
+| ------------ | --------------------------------------------------------------------------- | ---------------- |
+| OpenAI       | `https://api.openai.com/v1`                                                 | `OPENAI_API_KEY` |
+| Kilo Gateway | `https://ai-gateway.kilo.ai/api/v1`                                         | `KILO_API_KEY`   |
+| Gemini       | Google OpenAI-compatible endpoint (bei Implementierung gegen aktuelle Doku) | `GEMINI_API_KEY` |
+| xAI          | `https://api.x.ai/v1`                                                       | `XAI_API_KEY`    |
+| Custom       | freie Base-URL                                                              | konfigurierbar   |
 
 OpenCode am Runner ist ein Workspace-Agent (`/api/session` im Agent-Verzeichnis, Events über `/api/event`). Andere lokale Gateways bleiben OpenAI-kompatible Chat Completions. `allow` beantwortet OpenCode-Permissions mit `once`; `ask` stellt sie in die Queue, und Approve/Reject am Shell (über Worker → Runner) antwortet mit `once` bzw. `reject`.
 

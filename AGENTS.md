@@ -3,6 +3,8 @@
 ## Commands
 
 - `bun install` — JS workspace deps
+- `bun run check` — turbo `bun check` typecheck across JS packages
+- `bun run fmt` / `bun run fmt:check` — format via `bunfig.toml` `[fmt]`
 - `rune check --pins-only` — identical Rune URL + rev
 - `rune check` — pins + `cargo check`
 - `rune dev` — desktop hot reload / watch-and-restart

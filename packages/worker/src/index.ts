@@ -10,7 +10,12 @@ import {
   type ProviderProfile,
   type QueueStatusEvent,
 } from "@botbox/protocol";
-import { filePutChunkFrames, persistFileMeta, planFileUpload, type FileUploadInput } from "./files.ts";
+import {
+  filePutChunkFrames,
+  persistFileMeta,
+  planFileUpload,
+  type FileUploadInput,
+} from "./files.ts";
 import {
   MEMORY_LISTINGS,
   SEED_LISTINGS,
@@ -68,7 +73,12 @@ function hubStub(env: Env, hubName: string) {
 }
 
 function bearerToken(request: Request): string {
-  return request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
+  return (
+    request.headers
+      .get("authorization")
+      ?.replace(/^Bearer\s+/i, "")
+      .trim() ?? ""
+  );
 }
 
 async function listTeams(env: Env): Promise<Team[]> {
@@ -115,11 +125,7 @@ async function persistTeam(env: Env, team: Team): Promise<void> {
   }
 }
 
-async function verifyRunnerJoin(
-  env: Env,
-  teamId: string,
-  token: string,
-): Promise<boolean> {
+async function verifyRunnerJoin(env: Env, teamId: string, token: string): Promise<boolean> {
   const team = await getTeam(env, teamId);
   if (!team) return false;
   if (joinTokenMatches(team.joinToken, token)) return true;
@@ -132,7 +138,7 @@ async function verifyRunnerJoin(
 
 async function resolveSecret(env: Env, secretName: string): Promise<string | undefined> {
   if (!secretName) return undefined;
-  const bag = env as Record<string, string | undefined>;
+  const bag = env as unknown as Record<string, string | undefined>;
   return bag[secretName];
 }
 
@@ -183,7 +189,9 @@ function defaultProfile(): ProviderProfile {
 }
 
 async function ensureSeed(env: Env) {
-  const count = await env.DB.prepare(`SELECT COUNT(*) as c FROM provider_profiles`).first<{ c: number }>();
+  const count = await env.DB.prepare(`SELECT COUNT(*) as c FROM provider_profiles`).first<{
+    c: number;
+  }>();
   if ((count?.c ?? 0) > 0) return;
   const now = new Date().toISOString();
   for (const preset of [
@@ -286,9 +294,7 @@ async function listSubmissions(
                 files_json as filesJson, status, created_at as createdAt,
                 reviewed_at as reviewedAt
          FROM marketplace_submissions ORDER BY created_at`;
-    const stmt = status
-      ? env.DB.prepare(query).bind(status)
-      : env.DB.prepare(query);
+    const stmt = status ? env.DB.prepare(query).bind(status) : env.DB.prepare(query);
     const { results } = await stmt.all();
     if (results) {
       return results.map((row) => submissionFromRow(row as Record<string, unknown>));
@@ -299,10 +305,7 @@ async function listSubmissions(
   return listMemorySubmissions(status);
 }
 
-async function getSubmission(
-  env: Env,
-  idOrSlug: string,
-): Promise<MarketplaceSubmission | null> {
+async function getSubmission(env: Env, idOrSlug: string): Promise<MarketplaceSubmission | null> {
   try {
     const row = await env.DB.prepare(
       `SELECT id, slug, title, summary, category, instructions,
@@ -457,9 +460,7 @@ export default {
       const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
       const createdAt = new Date().toISOString();
       try {
-        await env.DB.prepare(
-          `INSERT INTO pairing (code, expires_at, created_at) VALUES (?, ?, ?)`,
-        )
+        await env.DB.prepare(`INSERT INTO pairing (code, expires_at, created_at) VALUES (?, ?, ?)`)
           .bind(code, expiresAt, createdAt)
           .run();
       } catch {
@@ -840,10 +841,7 @@ export default {
       try {
         approved = approveSubmission(submission);
       } catch (err) {
-        return json(
-          { error: err instanceof Error ? err.message : "not_pending" },
-          { status: 409 },
-        );
+        return json({ error: err instanceof Error ? err.message : "not_pending" }, { status: 409 });
       }
       const existingListing = await getMarketplaceListing(env, approved.listing.slug);
       if (existingListing && existingListing.id !== approved.listing.id) {
@@ -862,10 +860,7 @@ export default {
       try {
         rejected = rejectSubmission(submission);
       } catch (err) {
-        return json(
-          { error: err instanceof Error ? err.message : "not_pending" },
-          { status: 409 },
-        );
+        return json({ error: err instanceof Error ? err.message : "not_pending" }, { status: 409 });
       }
       await persistSubmission(env, rejected);
       return json(rejected);
@@ -884,7 +879,8 @@ export default {
         return new Response("unauthorized", { status: 401 });
       }
       const stub = hubStub(env, teamId);
-      return stub.fetch(new Request("https://hub/ws/runner", request));
+      // CF Request vs bun-types RequestInit disagree on referrerPolicy; pass through as init.
+      return stub.fetch(new Request("https://hub/ws/runner", request as unknown as RequestInit));
     }
 
     if (path === "/v1/sessions/ws") {
@@ -895,7 +891,7 @@ export default {
         return json({ error: "invalid_team_id" }, { status: 400 });
       }
       const stub = hubStub(env, teamId);
-      return stub.fetch(new Request("https://hub/ws/client", request));
+      return stub.fetch(new Request("https://hub/ws/client", request as unknown as RequestInit));
     }
 
     if (path === "/v1/chat/stream" && request.method === "POST") {

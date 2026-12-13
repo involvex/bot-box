@@ -1,5 +1,8 @@
 import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
 
+/** Narrower than `typeof fetch` so tests can inject mocks without Bun's `preconnect`. */
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
 export type OpenCodeApproval = "ask" | "allow";
 export type OpenCodePermissionDecision = "once" | "reject";
 
@@ -27,7 +30,7 @@ export class OpenCodeAskQueue {
   async resolve(
     taskId: string,
     decision: OpenCodePermissionDecision,
-    fetchImpl: typeof fetch = fetch,
+    fetchImpl: FetchLike = fetch,
   ): Promise<BotBoxEvent | null> {
     const entry = this.pending.get(taskId);
     if (!entry) return null;
@@ -234,7 +237,7 @@ export function interpretOpenCodeEvent(
   return { events: [], terminal: false };
 }
 
-async function gzipJson(value: unknown): Promise<Uint8Array> {
+async function gzipJson(value: unknown): Promise<Uint8Array<ArrayBuffer>> {
   const raw = new TextEncoder().encode(JSON.stringify(value));
   const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -247,7 +250,7 @@ function authHeaders(password: string | undefined, extra?: Record<string, string
 }
 
 async function postJson(
-  fetchImpl: typeof fetch,
+  fetchImpl: FetchLike,
   url: URL,
   password: string | undefined,
   payload: unknown,
@@ -270,7 +273,7 @@ export async function replyOpenCodePermission(opts: {
   requestId: string;
   password?: string;
   decision: OpenCodePermissionDecision;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: FetchLike;
 }): Promise<{ ok: boolean; status: number }> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const reply = await postJson(
@@ -301,7 +304,7 @@ export async function streamOpenCodeWorkspace(opts: {
   sessions: Map<string, string>;
   approvalMode: OpenCodeApproval;
   askQueue?: OpenCodeAskQueue;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: FetchLike;
   onEvent: (event: BotBoxEvent) => void | Promise<void>;
 }): Promise<void> {
   const fetchImpl = opts.fetchImpl ?? fetch;
@@ -333,10 +336,15 @@ export async function streamOpenCodeWorkspace(opts: {
 
   let openCodeSessionId = opts.sessions.get(opts.directory);
   if (!openCodeSessionId) {
-    const created = await postJson(fetchImpl, openCodeEndpoint(origin, "/api/session"), opts.password, {
-      title: opts.agentId,
-      location: { directory: opts.directory },
-    });
+    const created = await postJson(
+      fetchImpl,
+      openCodeEndpoint(origin, "/api/session"),
+      opts.password,
+      {
+        title: opts.agentId,
+        location: { directory: opts.directory },
+      },
+    );
     if (!created.ok) {
       await opts.onEvent({
         type: "error",

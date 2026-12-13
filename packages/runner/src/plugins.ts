@@ -1,8 +1,4 @@
-import {
-  assertAgentId,
-  assertWorkspaceRelative,
-  type BotBoxEvent,
-} from "@botbox/protocol";
+import { assertAgentId, assertWorkspaceRelative, type BotBoxEvent } from "@botbox/protocol";
 import { publicFileError, writeWorkspaceBytes } from "./files.ts";
 
 export type PluginInstallMessage = {

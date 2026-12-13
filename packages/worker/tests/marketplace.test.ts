@@ -66,9 +66,7 @@ describe("marketplace helpers", () => {
     const listing = findSeedListing("workspace-notes")!;
     expect(listing.category).toBe("skills");
     if (listing.category !== "skills") return;
-    expect(skillWorkspacePaths(listing)[0]).toBe(
-      ".opencode/skills/workspace-notes/SKILL.md",
-    );
+    expect(skillWorkspacePaths(listing)[0]).toBe(".opencode/skills/workspace-notes/SKILL.md");
     const planned = planSkillInstall(listing, "agent_1");
     expect(planned.skill.agentId).toBe("agent_1");
     expect(planned.skill.paths[0]).toBe(".opencode/skills/workspace-notes/SKILL.md");
@@ -84,10 +82,7 @@ describe("marketplace routes", () => {
   } as never;
 
   test("lists seed templates without D1", async () => {
-    const res = await worker.fetch(
-      new Request("http://localhost/v1/marketplace/listings"),
-      env,
-    );
+    const res = await worker.fetch(new Request("http://localhost/v1/marketplace/listings"), env);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { items: { slug: string; category: string }[] };
     expect(body.items.map((item) => item.slug)).toEqual([

@@ -7,6 +7,7 @@ import {
   openCodeServerRoot,
   streamOpenCodeWorkspace,
   trustedOpenCodeOrigin,
+  type FetchLike,
 } from "../src/opencode-agent.ts";
 
 const ctx = { sessionId: "box_1", agentId: "agent_1", openCodeSessionId: "ses_workspace" };
@@ -50,7 +51,12 @@ describe("interpretOpenCodeEvent", () => {
     const tool = interpretOpenCodeEvent(
       {
         type: "session.tool.called",
-        properties: { sessionID: "ses_workspace", callID: "call_1", name: "read", input: { path: "a.txt" } },
+        properties: {
+          sessionID: "ses_workspace",
+          callID: "call_1",
+          name: "read",
+          input: { path: "a.txt" },
+        },
       },
       ctx,
     );
@@ -67,11 +73,12 @@ describe("interpretOpenCodeEvent", () => {
 
 describe("streamOpenCodeWorkspace", () => {
   test("creates a directory session, prompts, and allows a permission once", async () => {
-    const calls: Array<{ url: string; method: string; body?: Uint8Array; authorization?: string }> = [];
+    const calls: Array<{ url: string; method: string; body?: Uint8Array; authorization?: string }> =
+      [];
     const sent: BotBoxEvent[] = [];
     const sessions = new Map<string, string>();
 
-    const fetchImpl: typeof fetch = async (input, init) => {
+    const fetchImpl: FetchLike = async (input, init) => {
       const url = input instanceof URL ? input.href : String(input);
       const body = init?.body instanceof Uint8Array ? init.body : undefined;
       calls.push({
@@ -115,24 +122,30 @@ describe("streamOpenCodeWorkspace", () => {
       sessions,
       approvalMode: "allow",
       fetchImpl,
-      onEvent: (event) => sent.push(event),
+      onEvent: (event) => {
+        sent.push(event);
+      },
     });
 
     expect(calls[0]?.url).toBe("http://127.0.0.1:4096/api/session");
     expect(calls[0]?.authorization).toBe(`Basic ${btoa("opencode:s3cret")}`);
-    const created = JSON.parse(
-      new TextDecoder().decode(await gunzip(calls[0]!.body!)),
-    ) as { location: { directory: string } };
+    const created = JSON.parse(new TextDecoder().decode(await gunzip(calls[0]!.body!))) as {
+      location: { directory: string };
+    };
     expect(created.location.directory).toBe("/tmp/ws/agent_1");
 
     const prompt = calls.find((call) => call.url.endsWith("/prompt"));
-    const promptBody = JSON.parse(new TextDecoder().decode(await gunzip(prompt!.body!))) as { text: string };
+    const promptBody = JSON.parse(new TextDecoder().decode(await gunzip(prompt!.body!))) as {
+      text: string;
+    };
     expect(promptBody.text).toBe("review the workspace");
     expect(latestUserText([{ role: "user", content: "only" }])).toBe("only");
 
     const reply = calls.find((call) => call.url.endsWith("/reply"));
     expect(reply?.url).toContain("/permission/perm_1/reply");
-    const replyBody = JSON.parse(new TextDecoder().decode(await gunzip(reply!.body!))) as { decision: string };
+    const replyBody = JSON.parse(new TextDecoder().decode(await gunzip(reply!.body!))) as {
+      decision: string;
+    };
     expect(replyBody.decision).toBe("once");
 
     expect(sent.map((event) => event.type)).toEqual(["delta", "queue_status", "done"]);
@@ -169,7 +182,9 @@ describe("streamOpenCodeWorkspace", () => {
         called = true;
         return new Response(null, { status: 500 });
       },
-      onEvent: (event) => sent.push(event),
+      onEvent: (event) => {
+        sent.push(event);
+      },
     });
     expect(called).toBe(false);
     expect(sent[0]).toMatchObject({ type: "error", code: "empty_prompt" });
@@ -179,7 +194,7 @@ describe("streamOpenCodeWorkspace", () => {
     const calls: Array<{ url: string; body?: Uint8Array }> = [];
     const askQueue = new OpenCodeAskQueue();
     const sent: BotBoxEvent[] = [];
-    const fetchImpl: typeof fetch = async (input, init) => {
+    const fetchImpl: FetchLike = async (input, init) => {
       const url = input instanceof URL ? input.href : String(input);
       calls.push({
         url,
@@ -215,7 +230,9 @@ describe("streamOpenCodeWorkspace", () => {
       approvalMode: "ask",
       askQueue,
       fetchImpl,
-      onEvent: (event) => sent.push(event),
+      onEvent: (event) => {
+        sent.push(event);
+      },
     });
 
     expect(calls.some((call) => call.url.endsWith("/reply"))).toBe(false);
@@ -223,7 +240,11 @@ describe("streamOpenCodeWorkspace", () => {
     expect(sent[0]).toMatchObject({ type: "queue_status", taskId: "perm_ask", status: "pending" });
 
     const approved = await askQueue.resolve("perm_ask", "once", fetchImpl);
-    expect(approved).toMatchObject({ type: "queue_status", status: "approved", taskId: "perm_ask" });
+    expect(approved).toMatchObject({
+      type: "queue_status",
+      status: "approved",
+      taskId: "perm_ask",
+    });
     const once = calls.find((call) => call.url.includes("/permission/perm_ask/reply"));
     expect(once).toBeTruthy();
     const onceBody = JSON.parse(new TextDecoder().decode(await gunzip(once!.body!))) as {
@@ -240,7 +261,11 @@ describe("streamOpenCodeWorkspace", () => {
       openCodeSessionId: "ses_workspace",
     });
     const rejected = await askQueue.resolve("perm_deny", "reject", fetchImpl);
-    expect(rejected).toMatchObject({ type: "queue_status", status: "rejected", taskId: "perm_deny" });
+    expect(rejected).toMatchObject({
+      type: "queue_status",
+      status: "rejected",
+      taskId: "perm_deny",
+    });
     const deny = calls.find((call) => call.url.includes("/permission/perm_deny/reply"));
     const denyBody = JSON.parse(new TextDecoder().decode(await gunzip(deny!.body!))) as {
       decision: string;
@@ -250,6 +275,10 @@ describe("streamOpenCodeWorkspace", () => {
 });
 
 async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const part = bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+  const stream = new Blob([part]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }

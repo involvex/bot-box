@@ -22,7 +22,10 @@ export function parseOpenAiSseChunk(
   try {
     const json = JSON.parse(data) as {
       choices?: Array<{
-        delta?: { content?: string; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }> };
+        delta?: {
+          content?: string;
+          tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+        };
         finish_reason?: string | null;
       }>;
       error?: { message?: string; code?: string };

@@ -1,28 +1,34 @@
 # Share draft
 
 ## Audience
+
 People building a self-hosted agent workspace who need to move real files between a phone client and the machine running the agent.
 
 ## Announcement
+
 Bot-Box can now transfer file bytes, not just file metadata. A client posts base64 chunks to the worker (48 KiB each, up to 32 MiB). The worker hashes the upload, stores size/hash in D1, and streams each chunk to the runner as its own `file_put_chunk` WebSocket frame so no multi-chunk mega JSON hits the wire. The runner writes bytes inside that agent's workspace and refuses paths that escape it. Pulling a file sends the same `file_chunk` events back.
 
 Repo: https://github.com/involvex/bot-box
 
 ## Free channels (pick one)
+
 - GitHub README / Discussions / release notes
 - Relevant Discord or forum (no spam)
 - Personal social post (human posts this)
 
 ## Do not
+
 - Paid ads, boosts, or new SaaS accounts
 - Cold-message strangers at scale
 
 ## OpenCode workspace agent
 
 ### Audience
+
 People who already run OpenCode on a machine and want a phone or desktop client to talk to that workspace.
 
 ### Announcement
+
 The Bot-Box runner can drive OpenCode as a workspace agent, not only as an OpenAI-compatible chat URL. It opens a session in the agent directory, sends the latest user message, and maps text, tool calls, and permission prompts back onto the Bot-Box event stream. With approval mode `allow`, permission prompts are accepted once. With `ask`, they land in the queue until you Approve or Reject. The OpenCode password stays on the runner.
 
 Repo: https://github.com/involvex/bot-box
@@ -30,9 +36,11 @@ Repo: https://github.com/involvex/bot-box
 ## OpenCode ask replies
 
 ### Audience
+
 Someone running Bot-Box against OpenCode with `BOTBOX_APPROVAL=ask` who needs to allow or deny tool permissions from the shell.
 
 ### Announcement
+
 When OpenCode asks for a permission and the runner is in ask mode, Bot-Box parks the prompt in the task queue instead of auto-allowing it. Approve or Reject in the shell posts through the worker to the runner, which replies to OpenCode with `once` or `reject` so the turn can continue.
 
 Repo: https://github.com/involvex/bot-box
@@ -40,9 +48,11 @@ Repo: https://github.com/involvex/bot-box
 ## Live chat stream
 
 ### Audience
+
 Someone running the Bot-Box worker on their own machine who wants the desktop or Android shell to show the real stream.
 
 ### Announcement
+
 Send in the Bot-Box shell now posts to the worker's `/v1/chat/stream` endpoint and appends SSE deltas, tool calls, and errors as they arrive. The client only talks to loopback or a private LAN address (`BOTBOX_WORKER_URL`, default `http://127.0.0.1:8787`). Start the worker, run the desktop app, and press Send.
 
 Repo: https://github.com/involvex/bot-box
@@ -50,9 +60,11 @@ Repo: https://github.com/involvex/bot-box
 ## Desktop chrome
 
 ### Audience
+
 Someone running the Bot-Box desktop app who wants the window to move like a normal desktop window.
 
 ### Announcement
+
 The desktop shell now draws its own caption band. Drag that band to move the window. The title stays clear of the macOS traffic lights and the Windows caption buttons. Android still uses the in-app toolbar title. This Rune revision has no embedded browser.
 
 Repo: https://github.com/involvex/bot-box
@@ -60,9 +72,11 @@ Repo: https://github.com/involvex/bot-box
 ## Marketplace v0
 
 ### Audience
+
 Someone who wants shared agent templates without copying conversations, keys, or workspace files.
 
 ### Announcement
+
 Bot-Box now has a small Marketplace. The worker stores agent templates in D1 and exposes list, get, and install routes. Install clones a local agent row (instructions + default provider profile) under a new id. The desktop and Android shell have a Market tab that refreshes listings and installs over the same loopback or private LAN worker URL. Plugins, skills, review submissions, and team tunnels are not in this cut.
 
 Repo: https://github.com/involvex/bot-box
@@ -70,9 +84,11 @@ Repo: https://github.com/involvex/bot-box
 ## Marketplace plugins
 
 ### Audience
+
 Someone running Bot-Box with a self-host runner who wants OpenCode plugins from the Market tab.
 
 ### Announcement
+
 Marketplace plugins are live. Pick an agent, open Market, and Install on a plugin listing. The worker forwards a `plugin_install` to the runner, which writes the pack under `.opencode/plugins/<slug>/` in that agent’s workspace so OpenCode can load it on the next session. Agent templates still clone as before. Skills and a review queue are still Later.
 
 Repo: https://github.com/involvex/bot-box
@@ -80,9 +96,11 @@ Repo: https://github.com/involvex/bot-box
 ## Marketplace skills
 
 ### Audience
+
 Someone running Bot-Box with a self-host runner who wants OpenCode skills from the Market tab.
 
 ### Announcement
+
 Marketplace skills are live. Pick an agent, open Market, and Install on a skill listing. The worker forwards a `skill_install` to the runner, which writes the pack under `.opencode/skills/<slug>/` (with `SKILL.md`) in that agent’s workspace so OpenCode can discover it. Plugins still land under `.opencode/plugins/`. A review queue for community submissions is still Later.
 
 Repo: https://github.com/involvex/bot-box
@@ -90,9 +108,11 @@ Repo: https://github.com/involvex/bot-box
 ## Marketplace review-queue
 
 ### Audience
+
 Someone running Bot-Box locally who wants to propose marketplace agents, plugins, or skills and approve them before they become installable listings.
 
 ### Announcement
+
 Marketplace submissions are live. Open Market, fill in title/summary/body, pick Agent / Plugin / Skill, and Submit. Pending items show in the review queue; Approve promotes them into listings (Reject drops them). No extra auth beyond the usual loopback/LAN worker URL.
 
 Repo: https://github.com/involvex/bot-box
@@ -100,9 +120,11 @@ Repo: https://github.com/involvex/bot-box
 ## Team tunnels
 
 ### Audience
+
 Someone running Bot-Box with more than one self-host runner who wants isolated team hubs without WebRTC.
 
 ### Announcement
+
 Team tunnels are live. Create a team on the pairing page to mint a join token, point the runner at `BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`, and pick that team in the Rune toolbar. Each team gets its own SessionHub with one active runner (replace-on-connect). Chat, queue, files, and marketplace installs follow the selected team. No WebRTC in this cut.
 
 Repo: https://github.com/involvex/bot-box
@@ -110,9 +132,11 @@ Repo: https://github.com/involvex/bot-box
 ## 32 MiB streamed file frames
 
 ### Audience
+
 People who hit the old 1 MiB Bot-Box file limit when moving workspace files through the worker.
 
 ### Announcement
+
 File uploads now go up to 32 MiB. Chunks stay 48 KiB so each WebSocket frame stays under 1 MiB, and the worker forwards one `file_put_chunk` at a time instead of packing the whole file into one JSON body. Bytes still live on the runner workspace; R2 for cloud-only agents is a later cut.
 
 Repo: https://github.com/involvex/bot-box
@@ -120,9 +144,11 @@ Repo: https://github.com/involvex/bot-box
 ## Operator CLI + cli-process provider
 
 ### Audience
+
 Operators who prefer a terminal over the Rune shell, and anyone whose local agent only speaks a CLI.
 
 ### Announcement
+
 `botbox` is a full operator CLI now: `--json` and `--team` work across health, teams, files, marketplace, queue, chat, and agent messages. For providers that are just a local executable, the new `cli-local` preset routes through the runner’s `cli-process` driver — set `BOTBOX_CLI_PROVIDER` to the binary, feed it JSON on stdin, and Bot-Box streams the stdout text back. ACP is still later.
 
 Repo: https://github.com/involvex/bot-box
@@ -130,9 +156,11 @@ Repo: https://github.com/involvex/bot-box
 ## Editable prompt
 
 ### Audience
+
 Anyone typing prompts in the Bot-Box desktop or Android shell.
 
 ### Announcement
+
 The prompt bar is a real text field now. Type your message, then press Send or Return. An empty field no longer invents a canned “summarize the workspace” sentence — it asks you to type first.
 
 Repo: https://github.com/involvex/bot-box

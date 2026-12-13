@@ -77,6 +77,7 @@ export async function streamCliProcess(opts: {
       type: "done",
       sessionId: opts.sessionId,
       agentId: opts.agentId,
+      finishReason: "stop",
     });
   } catch (err) {
     await opts.onEvent({

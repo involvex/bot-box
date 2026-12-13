@@ -79,7 +79,10 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
   if (config.token) {
     headers.authorization = `Bearer ${config.token}`;
   }
-  const ws = new WebSocket(wsUrl(config.workerUrl, config.teamId), { headers });
+  // Bun accepts `{ headers }` on the WebSocket constructor; DOM lib types only allow protocols.
+  const ws = new WebSocket(wsUrl(config.workerUrl, config.teamId), {
+    headers,
+  } as unknown as string[]);
 
   await new Promise<void>((resolve, reject) => {
     ws.addEventListener("open", () => resolve(), { once: true });
@@ -151,8 +154,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
           msg.driver === "opencode-workspace" ||
           (msg.driver == null && msg.presetId === "opencode-local");
         const useCliProcess =
-          msg.driver === "cli-process" ||
-          (msg.driver == null && msg.presetId === "cli-local");
+          msg.driver === "cli-process" || (msg.driver == null && msg.presetId === "cli-local");
         if (useOpenCode) {
           await streamOpenCodeWorkspace({
             baseUrl,

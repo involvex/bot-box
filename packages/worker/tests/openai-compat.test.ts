@@ -7,9 +7,7 @@ describe("parseOpenAiSseChunk", () => {
       JSON.stringify({ choices: [{ delta: { content: "Hi" } }] }),
       { sessionId: "s1", agentId: "a1" },
     );
-    expect(events).toEqual([
-      { type: "delta", sessionId: "s1", agentId: "a1", text: "Hi" },
-    ]);
+    expect(events).toEqual([{ type: "delta", sessionId: "s1", agentId: "a1", text: "Hi" }]);
   });
 
   test("maps [DONE]", () => {

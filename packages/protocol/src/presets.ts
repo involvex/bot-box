@@ -10,13 +10,7 @@ export type RouteMode = "cloud" | "runner";
 export type ProviderDriver = "openai-compatible" | "opencode-workspace" | "cli-process";
 
 export type ProviderPresetId =
-  | "openai"
-  | "kilo"
-  | "gemini"
-  | "xai"
-  | "opencode-local"
-  | "cli-local"
-  | "custom";
+  "openai" | "kilo" | "gemini" | "xai" | "opencode-local" | "cli-local" | "custom";
 
 export type ProviderPreset = {
   id: ProviderPresetId;

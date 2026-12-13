@@ -97,8 +97,16 @@ export async function dispatch(
       return 0;
     }
     case "runner-status": {
-      const { data: health } = await api<{ ok?: boolean; env?: string }>(client, "GET", "/v1/health");
-      const { data: team } = await api(client, "GET", `/v1/teams/${encodeURIComponent(flags.team)}`);
+      const { data: health } = await api<{ ok?: boolean; env?: string }>(
+        client,
+        "GET",
+        "/v1/health",
+      );
+      const { data: team } = await api(
+        client,
+        "GET",
+        `/v1/teams/${encodeURIComponent(flags.team)}`,
+      );
       print(flags, printer, { worker: health, team });
       return 0;
     }
@@ -169,7 +177,11 @@ async function teamsCommand(
         printer.err("usage: botbox teams rotate <id>");
         return 2;
       }
-      const { data } = await api(client, "POST", `/v1/teams/${encodeURIComponent(id)}/rotate-token`);
+      const { data } = await api(
+        client,
+        "POST",
+        `/v1/teams/${encodeURIComponent(id)}/rotate-token`,
+      );
       print(flags, printer, data);
       return 0;
     }
@@ -254,7 +266,11 @@ async function marketCommand(
         printer.err("usage: botbox market get <id>");
         return 2;
       }
-      const { data } = await api(client, "GET", `/v1/marketplace/listings/${encodeURIComponent(id)}`);
+      const { data } = await api(
+        client,
+        "GET",
+        `/v1/marketplace/listings/${encodeURIComponent(id)}`,
+      );
       print(flags, printer, data);
       return 0;
     }
@@ -265,15 +281,21 @@ async function marketCommand(
         return 2;
       }
       const agentId = optString(options, "agent");
-      const { data } = await api(client, "POST", `/v1/marketplace/listings/${encodeURIComponent(id)}/install`, {
-        agentId,
-        ...teamBody,
-      });
+      const { data } = await api(
+        client,
+        "POST",
+        `/v1/marketplace/listings/${encodeURIComponent(id)}/install`,
+        {
+          agentId,
+          ...teamBody,
+        },
+      );
       print(flags, printer, data);
       return 0;
     }
     case "submit": {
-      const category = (optString(options, "category") ?? "agents") as "agents" | "plugins" | "skills";
+      const category = (optString(options, "category") ?? "agents") as
+        "agents" | "plugins" | "skills";
       const slug = requireOpt(options, "slug", "slug");
       const title = requireOpt(options, "title", "title");
       const summary = requireOpt(options, "summary", "summary");
@@ -285,11 +307,11 @@ async function marketCommand(
       };
       if (category === "agents") {
         body.instructions = requireOpt(options, "instructions", "instructions");
-        body.defaultProviderProfileId =
-          optString(options, "provider") ?? "default_openai";
+        body.defaultProviderProfileId = optString(options, "provider") ?? "default_openai";
       } else {
         const filePath = requireOpt(options, "file", "file");
-        const dest = optString(options, "path") ?? (category === "skills" ? "SKILL.md" : "index.ts");
+        const dest =
+          optString(options, "path") ?? (category === "skills" ? "SKILL.md" : "index.ts");
         body.files = [{ path: dest, content: readFileSync(filePath, "utf8") }];
       }
       const { data } = await api(client, "POST", "/v1/marketplace/submissions", body);
@@ -351,7 +373,12 @@ async function queueCommand(
         printer.err(`usage: botbox queue ${sub} <taskId>`);
         return 2;
       }
-      const { data } = await api(client, "POST", `/v1/queues/${encodeURIComponent(taskId)}/${sub}`, teamBody);
+      const { data } = await api(
+        client,
+        "POST",
+        `/v1/queues/${encodeURIComponent(taskId)}/${sub}`,
+        teamBody,
+      );
       print(flags, printer, data);
       return 0;
     }

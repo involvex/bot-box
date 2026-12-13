@@ -41,9 +41,7 @@ export type MarketplaceSkillListing = {
 };
 
 export type MarketplaceListing =
-  | MarketplaceAgentListing
-  | MarketplacePluginListing
-  | MarketplaceSkillListing;
+  MarketplaceAgentListing | MarketplacePluginListing | MarketplaceSkillListing;
 
 export type MarketplaceSubmissionStatus = "pending" | "approved" | "rejected";
 
@@ -74,9 +72,7 @@ export type MarketplaceSkillSubmission = SubmissionMeta & {
 };
 
 export type MarketplaceSubmission =
-  | MarketplaceAgentSubmission
-  | MarketplacePluginSubmission
-  | MarketplaceSkillSubmission;
+  MarketplaceAgentSubmission | MarketplacePluginSubmission | MarketplaceSkillSubmission;
 
 /** Body for POST /v1/marketplace/submissions (id/status/timestamps assigned by worker). */
 export type MarketplaceSubmitRequest =
@@ -149,9 +145,7 @@ function hasListingCore(row: Record<string, unknown>): boolean {
 
 function hasCategoryPayload(row: Record<string, unknown>): boolean {
   if (row.category === "agents") {
-    return (
-      typeof row.instructions === "string" && typeof row.defaultProviderProfileId === "string"
-    );
+    return typeof row.instructions === "string" && typeof row.defaultProviderProfileId === "string";
   }
   if (row.category === "plugins" || row.category === "skills") {
     return Array.isArray(row.files) && row.files.every(isMarketplacePackageFile);
@@ -193,9 +187,7 @@ export function isMarketplaceSubmitRequest(value: unknown): value is Marketplace
     return false;
   }
   if (row.category === "agents") {
-    return (
-      typeof row.instructions === "string" && typeof row.defaultProviderProfileId === "string"
-    );
+    return typeof row.instructions === "string" && typeof row.defaultProviderProfileId === "string";
   }
   if (row.category === "plugins" || row.category === "skills") {
     return Array.isArray(row.files) && row.files.every(isMarketplacePackageFile);

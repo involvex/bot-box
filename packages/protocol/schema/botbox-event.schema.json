@@ -3,15 +3,116 @@
   "$id": "https://botbox.dev/schema/botbox-event.json",
   "title": "BotBoxEvent",
   "oneOf": [
-    { "type": "object", "required": ["type", "sessionId", "agentId", "text"], "properties": { "type": { "const": "delta" }, "sessionId": { "type": "string" }, "agentId": { "type": "string" }, "text": { "type": "string" } } },
-    { "type": "object", "required": ["type", "sessionId", "agentId", "callId", "name", "argumentsJson"], "properties": { "type": { "const": "tool_call" }, "sessionId": { "type": "string" }, "agentId": { "type": "string" }, "callId": { "type": "string" }, "name": { "type": "string" }, "argumentsJson": { "type": "string" } } },
-    { "type": "object", "required": ["type", "sessionId", "agentId", "finishReason"], "properties": { "type": { "const": "done" }, "sessionId": { "type": "string" }, "agentId": { "type": "string" }, "finishReason": { "type": "string" } } },
-    { "type": "object", "required": ["type", "code", "message"], "properties": { "type": { "const": "error" }, "sessionId": { "type": "string" }, "agentId": { "type": "string" }, "code": { "type": "string" }, "message": { "type": "string" } } },
-    { "type": "object", "required": ["type", "taskId", "agentId", "status"], "properties": { "type": { "const": "queue_status" }, "taskId": { "type": "string" }, "agentId": { "type": "string" }, "status": { "type": "string" }, "detail": { "type": "string" } } },
-    { "type": "object", "required": ["type", "fromAgentId", "toAgentId", "messageId", "body", "createdAt"], "properties": { "type": { "const": "agent_msg" }, "fromAgentId": { "type": "string" }, "toAgentId": { "type": "string" }, "messageId": { "type": "string" }, "body": { "type": "string" }, "createdAt": { "type": "string" } } },
-    { "type": "object", "required": ["type", "fileId", "agentId", "name", "size", "sha256", "owner"], "properties": { "type": { "const": "file_meta" }, "fileId": { "type": "string" }, "agentId": { "type": "string" }, "name": { "type": "string" }, "size": { "type": "integer" }, "sha256": { "type": "string" }, "owner": { "type": "string" } } },
-    { "type": "object", "required": ["type", "fileId", "agentId", "index", "dataBase64", "last"], "properties": { "type": { "const": "file_chunk" }, "fileId": { "type": "string" }, "agentId": { "type": "string" }, "index": { "type": "integer" }, "dataBase64": { "type": "string" }, "last": { "type": "boolean" } } },
-    { "type": "object", "required": ["type", "agentId", "path", "label"], "properties": { "type": { "const": "workspace" }, "agentId": { "type": "string" }, "path": { "type": "string" }, "label": { "type": "string" } } },
-    { "type": "object", "required": ["type", "runnerId", "status"], "properties": { "type": { "const": "runner_status" }, "runnerId": { "type": "string" }, "status": { "type": "string" }, "detail": { "type": "string" } } }
+    {
+      "type": "object",
+      "required": ["type", "sessionId", "agentId", "text"],
+      "properties": {
+        "type": { "const": "delta" },
+        "sessionId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "text": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "sessionId", "agentId", "callId", "name", "argumentsJson"],
+      "properties": {
+        "type": { "const": "tool_call" },
+        "sessionId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "callId": { "type": "string" },
+        "name": { "type": "string" },
+        "argumentsJson": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "sessionId", "agentId", "finishReason"],
+      "properties": {
+        "type": { "const": "done" },
+        "sessionId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "finishReason": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "code", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "sessionId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "taskId", "agentId", "status"],
+      "properties": {
+        "type": { "const": "queue_status" },
+        "taskId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "status": { "type": "string" },
+        "detail": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "fromAgentId", "toAgentId", "messageId", "body", "createdAt"],
+      "properties": {
+        "type": { "const": "agent_msg" },
+        "fromAgentId": { "type": "string" },
+        "toAgentId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "body": { "type": "string" },
+        "createdAt": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "fileId", "agentId", "name", "size", "sha256", "owner"],
+      "properties": {
+        "type": { "const": "file_meta" },
+        "fileId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "name": { "type": "string" },
+        "size": { "type": "integer" },
+        "sha256": { "type": "string" },
+        "owner": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "fileId", "agentId", "index", "dataBase64", "last"],
+      "properties": {
+        "type": { "const": "file_chunk" },
+        "fileId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "index": { "type": "integer" },
+        "dataBase64": { "type": "string" },
+        "last": { "type": "boolean" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "agentId", "path", "label"],
+      "properties": {
+        "type": { "const": "workspace" },
+        "agentId": { "type": "string" },
+        "path": { "type": "string" },
+        "label": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "runnerId", "status"],
+      "properties": {
+        "type": { "const": "runner_status" },
+        "runnerId": { "type": "string" },
+        "status": { "type": "string" },
+        "detail": { "type": "string" }
+      }
+    }
   ]
 }

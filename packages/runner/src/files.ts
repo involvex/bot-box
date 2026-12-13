@@ -108,7 +108,10 @@ export function readWorkspaceBytes(root: string, agentId: string, name: string):
     if (!stat.isFile()) throw new Error("not a file");
     size = stat.size;
   } catch (err) {
-    if (err instanceof Error && (err.message === "not a file" || err.message === "path escapes workspace")) {
+    if (
+      err instanceof Error &&
+      (err.message === "not a file" || err.message === "path escapes workspace")
+    ) {
       throw err;
     }
     throw new Error("file not found");
@@ -166,9 +169,10 @@ export async function handleFileCommand(
       const name = assertWorkspaceRelative(msg.name ?? "");
       const bytes = readWorkspaceBytes(root, agentId, name);
       const transfer = await encodeFileTransfer({
-        fileId: msg.fileId && /^[A-Za-z0-9_-]{1,80}$/.test(msg.fileId)
-          ? msg.fileId
-          : `file_${crypto.randomUUID().slice(0, 8)}`,
+        fileId:
+          msg.fileId && /^[A-Za-z0-9_-]{1,80}$/.test(msg.fileId)
+            ? msg.fileId
+            : `file_${crypto.randomUUID().slice(0, 8)}`,
         agentId,
         name,
         owner: msg.owner?.trim() || agentId,

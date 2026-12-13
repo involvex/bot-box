@@ -1,11 +1,6 @@
 /** Team tunnels: D1 teams + join tokens for per-team SessionHub runners. */
 
-import {
-  assertTeamId,
-  teamIdFromLabel,
-  type CreateTeamRequest,
-  type Team,
-} from "@botbox/protocol";
+import { assertTeamId, teamIdFromLabel, type CreateTeamRequest, type Team } from "@botbox/protocol";
 
 export type { Team, CreateTeamRequest };
 
@@ -42,17 +37,12 @@ export function mintJoinToken(): string {
   return crypto.randomUUID().replace(/-/g, "");
 }
 
-export function createTeam(
-  request: CreateTeamRequest,
-  now = new Date().toISOString(),
-): Team {
+export function createTeam(request: CreateTeamRequest, now = new Date().toISOString()): Team {
   const label = request.label.trim();
   if (!label) {
     throw new Error("label_required");
   }
-  const id = request.id?.trim()
-    ? assertTeamId(request.id)
-    : teamIdFromLabel(label);
+  const id = request.id?.trim() ? assertTeamId(request.id) : teamIdFromLabel(label);
   return {
     id,
     label,
