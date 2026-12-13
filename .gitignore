@@ -11,3 +11,8 @@ node_modules
 .DS_Store
 *.apk
 *-teams-app.zip
+*.log
+apps/*/dist
+packages/*/dist
+apps/*/node_modules
+packages/*/node_modules
