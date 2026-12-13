@@ -37,7 +37,7 @@ pub struct State {
     pub provider: usize,
     pub stream: String,
     pub prompt: TextEdit,
-    /// Stable chat session id for the selected agent (`ses_{agentId}`).
+    /// Active chat session id (`ses_{agentId}` default, or `ses_{agentId}_{…}` after New chat).
     pub session_id: String,
     /// Persisted/replayed chat turns for the current session.
     pub chat_history: Vec<ChatTurn>,
@@ -247,6 +247,27 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.queue_open);
         assert!(rt.find("queue-drawer").is_some());
+    }
+
+    #[test]
+    fn new_chat_toolbar_clears_stream_and_mints_session() {
+        let mut state = State::default();
+        let previous = state.session_id.clone();
+        state.stream = "You: hi\n".into();
+        state.chat_history.push(ChatTurn {
+            role: "user".into(),
+            content: "hi".into(),
+        });
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("new-chat").expect("new-chat");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.stream.is_empty());
+        assert!(rt.state.chat_history.is_empty());
+        assert_ne!(rt.state.session_id, previous);
+        assert!(rt.state.session_id.starts_with("ses_agent_1_"));
     }
 
     #[test]

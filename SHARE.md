@@ -247,3 +247,15 @@ People running the hybrid Bot-Box shell who want multi-turn chat to survive a re
 Chat turns now persist in D1 (`chat_turns`) keyed by `sessionId`. The worker appends the user message on `POST /v1/chat/stream` and the assistant text on `done` (cloud SSE or runner hub). `GET /v1/sessions/:sessionId/turns` returns the last N turns. The Rune shell replays that history into `messages` on the next send and reloads it on startup / agent switch so a restart restores the conversation.
 
 Repo: https://github.com/involvex/bot-box
+
+## New chat / session reset
+
+### Audience
+
+Someone using the Bot-Box shell who wants a blank conversation without wiping earlier turns from D1.
+
+### Announcement
+
+The toolbar now has **New chat**. It mints a fresh `sessionId` (`ses_{agentId}_{timestamp}_{seq}`), clears the in-memory stream and history, and leaves prior turns stored under the old session. Switching agents still resumes that agent's default `ses_{agentId}` session. A session list UI is still Later.
+
+Repo: https://github.com/involvex/bot-box
