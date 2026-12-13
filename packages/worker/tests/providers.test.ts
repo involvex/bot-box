@@ -32,6 +32,7 @@ describe("POST /v1/providers", () => {
     const body = (await res.json()) as {
       id: string;
       presetId: string;
+      label: string;
       baseUrl: string;
       model: string;
       secretName: string;
