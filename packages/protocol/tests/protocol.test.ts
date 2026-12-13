@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  isAllowedCloudBaseUrl,
   isBotBoxEvent,
+  isCloudProviderSecretName,
   isCreateProviderProfileRequest,
   PROVIDER_PRESETS,
   getPreset,
@@ -80,5 +82,42 @@ describe("presets", () => {
         secretName: "not-a-secret-name",
       }),
     ).toBe(false);
+    expect(
+      isCreateProviderProfileRequest({
+        presetId: "custom",
+        baseUrl: "https://llm.example.com/v1",
+        model: "demo-model",
+        secretName: "RUNNER_TOKEN",
+      }),
+    ).toBe(false);
+    expect(
+      isCreateProviderProfileRequest({
+        presetId: "custom",
+        baseUrl: "http://evil.example/v1",
+        model: "demo-model",
+        secretName: "CUSTOM_API_KEY",
+      }),
+    ).toBe(false);
+    expect(
+      isCreateProviderProfileRequest({
+        presetId: "custom",
+        baseUrl: "http://127.0.0.1:4096/v1",
+        model: "demo-model",
+        secretName: "CUSTOM_API_KEY",
+      }),
+    ).toBe(true);
+  });
+
+  test("cloud secret allowlist and base URL guard", () => {
+    expect(isCloudProviderSecretName("CUSTOM_API_KEY")).toBe(true);
+    expect(isCloudProviderSecretName("OPENAI_API_KEY")).toBe(true);
+    expect(isCloudProviderSecretName("RUNNER_TOKEN")).toBe(false);
+    expect(isCloudProviderSecretName("OPENROUTER_API_KEY")).toBe(false);
+    expect(isAllowedCloudBaseUrl("https://llm.example.com/v1")).toBe(true);
+    expect(isAllowedCloudBaseUrl("http://127.0.0.1:4096/v1")).toBe(true);
+    expect(isAllowedCloudBaseUrl("http://192.168.1.10/v1")).toBe(true);
+    expect(isAllowedCloudBaseUrl("http://evil.example/v1")).toBe(false);
+    expect(isAllowedCloudBaseUrl("http://169.254.169.254/")).toBe(false);
+    expect(isAllowedCloudBaseUrl("https://user:pass@llm.example.com/v1")).toBe(false);
   });
 });

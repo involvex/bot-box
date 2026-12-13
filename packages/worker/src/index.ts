@@ -3,6 +3,8 @@ import {
   assertTeamId,
   assertWorkspaceRelative,
   getPreset,
+  isAllowedCloudBaseUrl,
+  isCloudProviderSecretName,
   isCreateProviderProfileRequest,
   isMarketplaceSubmitRequest,
   type BotBoxEvent,
@@ -146,9 +148,23 @@ async function verifyRunnerJoin(env: Env, teamId: string, token: string): Promis
 }
 
 async function resolveSecret(env: Env, secretName: string): Promise<string | undefined> {
-  if (!secretName) return undefined;
-  const bag = env as unknown as Record<string, string | undefined>;
-  return bag[secretName];
+  if (!isCloudProviderSecretName(secretName)) return undefined;
+  switch (secretName) {
+    case "OPENAI_API_KEY":
+      return env.OPENAI_API_KEY;
+    case "KILO_API_KEY":
+      return env.KILO_API_KEY;
+    case "GEMINI_API_KEY":
+      return env.GEMINI_API_KEY;
+    case "XAI_API_KEY":
+      return env.XAI_API_KEY;
+    case "CUSTOM_API_KEY":
+      return env.CUSTOM_API_KEY;
+    default: {
+      const _exhaustive: never = secretName;
+      return _exhaustive;
+    }
+  }
 }
 
 async function loadProfile(env: Env, id: string): Promise<ProviderProfile | null> {
@@ -1270,6 +1286,29 @@ export default {
               controller.close();
               return;
             }
+          }
+
+          if (!isAllowedCloudBaseUrl(profile.baseUrl)) {
+            await send({
+              type: "error",
+              sessionId,
+              agentId: body.agentId,
+              code: "rejected_base_url",
+              message: "cloud base URL must be https or a loopback/LAN http host",
+            });
+            controller.close();
+            return;
+          }
+          if (!isCloudProviderSecretName(profile.secretName)) {
+            await send({
+              type: "error",
+              sessionId,
+              agentId: body.agentId,
+              code: "rejected_secret",
+              message: "secret name is not an allowed provider key",
+            });
+            controller.close();
+            return;
           }
 
           const apiKey = (await resolveSecret(env, profile.secretName)) ?? "";

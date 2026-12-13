@@ -6,7 +6,6 @@ Scope: keep every item shippable with the current hybrid cut (Cloudflare Worker 
 
 Next cut. Each item is independently shippable and has a concrete done condition.
 
-- [ ] **Provider secret + base URL guard** — restrict `resolveSecret` to known provider key names and reject non-HTTPS cloud base URLs except explicit loopback/LAN. Done when a crafted profile cannot read `RUNNER_TOKEN` or POST a worker secret to an arbitrary host.
 - [ ] **Per-turn model override** — expose a model field next to the provider chips, send `ChatStreamRequest.model`, and show the resolved model in the stream header. Worker and runner already accept `model`. Done when changing the field changes the provider request body.
 - [ ] **Agent CRUD** — `POST /v1/agents`, `PATCH`, `DELETE /v1/agents/:id` plus a small Agent settings pane (label, provider profile, workspace path). Done when the shell can add, rename, and remove an agent without installing a marketplace listing.
 - [ ] **Agent messages in the shell** — render `agent_msg` events in the stream and add a Messages drawer with from/to/body that calls the existing `POST /v1/messages`. Done when a message sent in the shell appears on a second client and in `botbox msg`.
@@ -68,6 +67,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Provider secret + base URL guard: cloud `resolveSecret` allowlist (`OPENAI_API_KEY`, `KILO_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `CUSTOM_API_KEY`); HTTPS or loopback/LAN HTTP base URLs; crafted `RUNNER_TOKEN` / cleartext public hosts fail closed
 - [x] Custom provider profiles: `POST /v1/providers` upserts `profile_custom` (secret name only); shell Custom chip sets base URL / model / secret name and runs a cloud OpenAI-compatible turn
 - [x] New chat / session reset: toolbar New chat mints `ses_{agentId}_{…}`, clears in-memory stream/history; prior session turns stay in D1
 - [x] Persist chat turns + resume: D1 `chat_turns`, `GET /v1/sessions/:id/turns`, worker append on stream, Rune replay last N + resume

@@ -131,16 +131,55 @@ pub fn begin_turn(state: &mut State) {
     std::thread::spawn(move || run_sse(endpoint, body, custom_save));
 }
 
-fn is_secret_name(value: &str) -> bool {
-    let mut chars = value.chars();
-    let Some(first) = chars.next() else {
+const CLOUD_PROVIDER_SECRET_NAMES: &[&str] = &[
+    "OPENAI_API_KEY",
+    "KILO_API_KEY",
+    "GEMINI_API_KEY",
+    "XAI_API_KEY",
+    "CUSTOM_API_KEY",
+];
+
+fn is_cloud_provider_secret_name(value: &str) -> bool {
+    CLOUD_PROVIDER_SECRET_NAMES.contains(&value)
+}
+
+fn is_allowed_cloud_base_url(value: &str) -> bool {
+    let trimmed = value.trim();
+    let (https, rest) = if let Some(rest) = trimmed.strip_prefix("https://") {
+        (true, rest)
+    } else if let Some(rest) = trimmed.strip_prefix("http://") {
+        (false, rest)
+    } else {
         return false;
     };
-    if !first.is_ascii_uppercase() {
+    if rest.contains('@') || rest.contains(' ') {
         return false;
     }
-    let rest_ok = chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
-    rest_ok && value.len() <= 64
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() {
+        return false;
+    }
+    if https {
+        return true;
+    }
+    let host = if let Some(host) = authority.strip_prefix('[') {
+        host.split_once(']').map(|(h, _)| h).unwrap_or("")
+    } else if let Some((host, _port)) = authority.rsplit_once(':') {
+        host
+    } else {
+        authority
+    };
+    allowed_lan_host(host)
+}
+
+fn allowed_lan_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") || host == "::1" {
+        return true;
+    }
+    let Ok(ip) = host.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    ip.is_loopback() || ip.is_private()
 }
 
 fn custom_profile_body(state: &State) -> Result<String, String> {
@@ -150,11 +189,11 @@ fn custom_profile_body(state: &State) -> Result<String, String> {
     if base_url.is_empty() || model.is_empty() || secret_name.is_empty() {
         return Err("set base URL, model, and secret name".into());
     }
-    if !is_secret_name(secret_name) {
-        return Err("secret name must look like OPENAI_API_KEY".into());
+    if !is_cloud_provider_secret_name(secret_name) {
+        return Err("secret name must be a known provider key".into());
     }
-    if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
-        return Err("base URL must be http:// or https://".into());
+    if !is_allowed_cloud_base_url(base_url) {
+        return Err("cloud base URL must be https or a loopback/LAN http host".into());
     }
     Ok(serde_json::json!({
         "presetId": "custom",
@@ -858,6 +897,25 @@ mod tests {
         team_id: String,
         #[serde(rename = "agentId")]
         agent_id: String,
+    }
+
+    #[test]
+    fn custom_profile_body_guards_secret_and_url() {
+        let mut state = State::default();
+        state.custom_model = rune::TextEdit::new("demo-model");
+        state.custom_secret_name = rune::TextEdit::new("CUSTOM_API_KEY");
+        state.custom_base_url = rune::TextEdit::new("https://llm.example.com/v1");
+        assert!(custom_profile_body(&state).is_ok());
+
+        state.custom_base_url = rune::TextEdit::new("http://127.0.0.1:4096/v1");
+        assert!(custom_profile_body(&state).is_ok());
+
+        state.custom_base_url = rune::TextEdit::new("http://evil.example/v1");
+        assert!(custom_profile_body(&state).is_err());
+
+        state.custom_base_url = rune::TextEdit::new("https://llm.example.com/v1");
+        state.custom_secret_name = rune::TextEdit::new("RUNNER_TOKEN");
+        assert!(custom_profile_body(&state).is_err());
     }
 
     #[test]

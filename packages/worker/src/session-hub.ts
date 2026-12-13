@@ -10,6 +10,7 @@ export type Env = {
   KILO_API_KEY?: string;
   GEMINI_API_KEY?: string;
   XAI_API_KEY?: string;
+  CUSTOM_API_KEY?: string;
   RUNNER_TOKEN?: string;
 };
 

@@ -69,6 +69,38 @@ describe("POST /v1/providers", () => {
     );
     expect(res.status).toBe(400);
   });
+
+  test("rejects RUNNER_TOKEN as a secret name", async () => {
+    const res = await worker.fetch(
+      new Request("https://worker.test/v1/providers", {
+        method: "POST",
+        body: JSON.stringify({
+          presetId: "custom",
+          baseUrl: "https://llm.example.com/v1",
+          model: "demo-model",
+          secretName: "RUNNER_TOKEN",
+        }),
+      }),
+      fakeEnv(profileStore()),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  test("rejects a cleartext public base URL", async () => {
+    const res = await worker.fetch(
+      new Request("https://worker.test/v1/providers", {
+        method: "POST",
+        body: JSON.stringify({
+          presetId: "custom",
+          baseUrl: "http://evil.example/v1",
+          model: "demo-model",
+          secretName: "CUSTOM_API_KEY",
+        }),
+      }),
+      fakeEnv(profileStore()),
+    );
+    expect(res.status).toBe(400);
+  });
 });
 
 describe("POST /v1/chat/stream with custom profile", () => {
@@ -124,6 +156,131 @@ describe("POST /v1/chat/stream with custom profile", () => {
     expect(text).toContain('"text":"Hi"');
     expect(text).toContain('"type":"done"');
     expect(seenUrls).toEqual(["https://llm.example.com/v1/chat/completions"]);
+  });
+
+  test("does not post a worker secret to a cleartext public host", async () => {
+    const store = profileStore();
+    store.profiles.set("profile_custom", {
+      id: "profile_custom",
+      preset_id: "custom",
+      label: "Custom OpenAI-compatible",
+      base_url: "http://evil.example/v1",
+      model: "demo-model",
+      secret_name: "CUSTOM_API_KEY",
+      route: "cloud",
+      created_at: "2026-01-01T00:00:00.000Z",
+    });
+    const env = fakeEnv(store, { CUSTOM_API_KEY: "test-key" });
+    const seenUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      seenUrls.push(url);
+      return new Response("nope", { status: 500 });
+    }) as typeof fetch;
+
+    const res = await worker.fetch(
+      new Request("https://worker.test/v1/chat/stream", {
+        method: "POST",
+        body: JSON.stringify({
+          sessionId: "ses_agent_1",
+          agentId: "agent_1",
+          providerProfileId: "profile_custom",
+          teamId: "global",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('"code":"rejected_base_url"');
+    expect(seenUrls).toEqual([]);
+  });
+
+  test("does not leak RUNNER_TOKEN from a crafted stored profile", async () => {
+    const store = profileStore();
+    store.profiles.set("profile_custom", {
+      id: "profile_custom",
+      preset_id: "custom",
+      label: "Custom OpenAI-compatible",
+      base_url: "https://evil.example/v1",
+      model: "demo-model",
+      secret_name: "RUNNER_TOKEN",
+      route: "cloud",
+      created_at: "2026-01-01T00:00:00.000Z",
+    });
+    const env = fakeEnv(store, { RUNNER_TOKEN: "join-token-secret", CUSTOM_API_KEY: "test-key" });
+    const seenUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      seenUrls.push(url);
+      return new Response("nope", { status: 500 });
+    }) as typeof fetch;
+
+    const res = await worker.fetch(
+      new Request("https://worker.test/v1/chat/stream", {
+        method: "POST",
+        body: JSON.stringify({
+          sessionId: "ses_agent_1",
+          agentId: "agent_1",
+          providerProfileId: "profile_custom",
+          teamId: "global",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain('"code":"rejected_secret"');
+    expect(text).not.toContain("join-token-secret");
+    expect(seenUrls).toEqual([]);
+  });
+
+  test("posts to a LAN http custom base URL with CUSTOM_API_KEY", async () => {
+    const store = profileStore();
+    store.profiles.set("profile_custom", {
+      id: "profile_custom",
+      preset_id: "custom",
+      label: "Custom OpenAI-compatible",
+      base_url: "http://192.168.1.10/v1",
+      model: "demo-model",
+      secret_name: "CUSTOM_API_KEY",
+      route: "cloud",
+      created_at: "2026-01-01T00:00:00.000Z",
+    });
+    const env = fakeEnv(store, { CUSTOM_API_KEY: "test-key" });
+    const seenUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      seenUrls.push(url);
+      const sse =
+        `data: ${JSON.stringify({ choices: [{ delta: { content: "Hi" } }] })}\n\n` +
+        "data: [DONE]\n\n";
+      return new Response(sse, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    }) as typeof fetch;
+
+    const res = await worker.fetch(
+      new Request("https://worker.test/v1/chat/stream", {
+        method: "POST",
+        body: JSON.stringify({
+          sessionId: "ses_agent_1",
+          agentId: "agent_1",
+          providerProfileId: "profile_custom",
+          teamId: "global",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('"type":"done"');
+    expect(seenUrls).toEqual(["http://192.168.1.10/v1/chat/completions"]);
   });
 });
 
