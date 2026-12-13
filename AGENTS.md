@@ -6,6 +6,7 @@
 - `bun run build` — turbo build (hashes `CARGO_TARGET_DIR`)
 - `bun run build:force` — turbo build with `--force` (skip cache after moving target dir)
 - `bun run check` — turbo `bun check` typecheck across JS packages
+- `bun run smoke` — local hybrid smoke (wrangler worker + runner + `/v1/health` + connected team)
 - `bun run fmt` / `bun run fmt:check` / `bun run lint` — format via `bunfig.toml` `[fmt]` (`lint` = `fmt --check`; no ESLint yet)
 - `rune check --pins-only` — identical Rune URL + rev
 - `rune check` — pins + `cargo check`
@@ -69,7 +70,7 @@
 
 ## Current work
 
-- See [Roadmap.md](Roadmap.md). Hybrid cut; R2 parked under Blocked. Next Later: local hybrid smoke or shell file browser.
+- See [Roadmap.md](Roadmap.md). Hybrid cut; R2 parked under Blocked. Next Later: shell file browser.
 
 ## Learned preferences
 
