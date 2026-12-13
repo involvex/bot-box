@@ -63,10 +63,11 @@ pub fn begin_turn(state: &mut State) {
     if state.streaming {
         return;
     }
-    if state.prompt.is_empty() {
-        state.prompt = "Summarize the current workspace.".into();
+    let prompt = state.prompt.text.trim().to_string();
+    if prompt.is_empty() {
+        push_line(state, "error prompt: type a message before sending");
+        return;
     }
-    let prompt = state.prompt.clone();
     let endpoint = match parse_worker_url(&state.worker_url) {
         Ok(endpoint) => endpoint,
         Err(message) => {
@@ -475,5 +476,14 @@ mod tests {
         let probe: StreamRequestProbe = serde_json::from_str(&raw).unwrap();
         assert_eq!(probe.provider_profile_id, "profile_opencode-local");
         assert_eq!(probe.agent_id, "agent_2");
+    }
+
+    #[test]
+    fn empty_prompt_refuses_to_start_a_turn() {
+        let mut state = State::default();
+        begin_turn(&mut state);
+        assert!(!state.streaming);
+        assert!(state.prompt.text.is_empty());
+        assert!(state.stream.contains("error prompt"));
     }
 }

@@ -5,7 +5,7 @@ mod protocol;
 mod stream;
 mod view;
 
-use rune::AppSpec;
+use rune::{AppSpec, TextEdit};
 
 pub use view::view;
 pub use view::TITLEBAR_H;
@@ -26,7 +26,7 @@ pub struct State {
     pub screen: usize,
     pub provider: usize,
     pub stream: String,
-    pub prompt: String,
+    pub prompt: TextEdit,
     pub queue_open: bool,
     pub queue_items: Vec<String>,
     pub runner_status: String,
@@ -44,7 +44,7 @@ impl Default for State {
             screen: 0,
             provider: 0,
             stream: String::new(),
-            prompt: String::new(),
+            prompt: TextEdit::new(""),
             queue_open: false,
             queue_items: Vec::new(),
             runner_status: "disconnected".into(),
@@ -201,12 +201,32 @@ mod tests {
             Env::new(true, 2.0),
         );
         rt.frame(0.0);
+        assert!(rt.find("prompt-input").is_some());
+        rt.state.prompt = rune::TextEdit::new("hello from the prompt");
         let (x, y) = rt.find("send").expect("send");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.stream.is_empty());
-        assert!(!rt.state.prompt.is_empty());
+        assert_eq!(rt.state.prompt.text, "hello from the prompt");
+    }
+
+    #[test]
+    fn send_with_empty_prompt_does_not_invent_text() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        let (x, y) = rt.find("send").expect("send");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.prompt.text.is_empty());
+        assert!(!rt.state.streaming);
+        assert!(rt.state.stream.contains("error prompt"));
     }
 
     #[test]

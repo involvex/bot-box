@@ -12,10 +12,10 @@
 - [ ] Share file byte transfer: free announcement draft in SHARE.md
 - [ ] Reply to OpenCode permission prompts from the queue when approval mode is ask
 - [ ] Share OpenCode workspace agent: free announcement draft in SHARE.md
-- [ ] Editable prompt field in the Rune shell (Send currently uses the canned sentence when the prompt is empty)
 - [ ] Share live chat stream: free announcement draft in SHARE.md
 - [ ] Share desktop chrome: free announcement draft in SHARE.md
 - [ ] Share marketplace v0: free announcement draft in SHARE.md
+- [ ] Share editable prompt: free announcement draft in SHARE.md
 
 ## Done
 
@@ -31,3 +31,4 @@
 - [x] ACP/CLI adapters: not added; chat completions and the OpenCode session API cover the current presets
 - [x] Desktop chrome: the shell draws a draggable caption band and clears Rune's window controls
 - [x] Marketplace v0: D1 listings + list/get/install APIs; Rune Market tab installs agent templates
+- [x] Editable prompt field in the Rune shell (Send uses typed text; empty prompt does not invent a message)

@@ -56,3 +56,13 @@ Someone who wants shared agent templates without copying conversations, keys, or
 Bot-Box now has a small Marketplace. The worker stores agent templates in D1 and exposes list, get, and install routes. Install clones a local agent row (instructions + default provider profile) under a new id. The desktop and Android shell have a Market tab that refreshes listings and installs over the same loopback or private LAN worker URL. Plugins, skills, review submissions, and team tunnels are not in this cut.
 
 Repo: https://github.com/involvex/bot-box
+
+## Editable prompt
+
+### Audience
+Anyone typing prompts in the Bot-Box desktop or Android shell.
+
+### Announcement
+The prompt bar is a real text field now. Type your message, then press Send or Return. An empty field no longer invents a canned “summarize the workspace” sentence — it asks you to type first.
+
+Repo: https://github.com/involvex/bot-box
