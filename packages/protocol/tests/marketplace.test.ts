@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { isMarketplaceListing } from "../src/index.ts";
+import {
+  isMarketplaceListing,
+  isMarketplaceSubmission,
+  isMarketplaceSubmitRequest,
+} from "../src/index.ts";
 
 describe("marketplace listing shape", () => {
   test("accepts a valid agent template", () => {
@@ -75,6 +79,49 @@ describe("marketplace listing shape", () => {
         instructions: "",
         defaultProviderProfileId: "profile_openai",
         createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("marketplace submission shape", () => {
+  test("accepts a pending agent submission", () => {
+    expect(
+      isMarketplaceSubmission({
+        id: "sub_1",
+        slug: "desk-notes",
+        title: "Desk notes",
+        summary: "Short desk",
+        category: "agents",
+        instructions: "Keep notes.",
+        defaultProviderProfileId: "profile_openai",
+        status: "pending",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ).toBe(true);
+  });
+
+  test("accepts a plugin submit request", () => {
+    expect(
+      isMarketplaceSubmitRequest({
+        slug: "cite-lite",
+        title: "Cite lite",
+        summary: "Lite cites",
+        category: "plugins",
+        files: [{ path: "index.ts", content: "export default {}" }],
+      }),
+    ).toBe(true);
+  });
+
+  test("rejects submit without slug", () => {
+    expect(
+      isMarketplaceSubmitRequest({
+        slug: "",
+        title: "x",
+        summary: "x",
+        category: "agents",
+        instructions: "x",
+        defaultProviderProfileId: "profile_openai",
       }),
     ).toBe(false);
   });

@@ -428,6 +428,180 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         cards
     };
 
+    let body_hint = match s.market_submit_category {
+        1 => "Plugin index.ts body",
+        2 => "Skill body (SKILL.md frontmatter added if missing)",
+        _ => "Agent instructions",
+    };
+    let mut submit_cats = row().key("market-submit-cats").w_full().gap(8.0).center_y();
+    for (index, label) in ["Agent", "Plugin", "Skill"].iter().enumerate() {
+        let selected = s.market_submit_category == index;
+        submit_cats = submit_cats.child(
+            row()
+                .key(format!("market-submit-cat-{index}"))
+                .h(28.0)
+                .px(10.0)
+                .center_y()
+                .radius(RADIUS)
+                .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+                .border(1.0, k.c.border_muted)
+                .on_press(move |st: &mut State| st.market_submit_category = index)
+                .child(
+                    text(*label)
+                        .font(FONT_UI)
+                        .color(if selected {
+                            k.c.text_inverse
+                        } else {
+                            k.c.text_base
+                        }),
+                ),
+        );
+    }
+
+    let submit_form = col()
+        .key("market-submit")
+        .w_full()
+        .padding(12.0)
+        .gap(8.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_base)
+        .border(1.0, k.c.border_muted)
+        .child(text("Submit for review").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+        .child(submit_cats)
+        .child(
+            TextInput::new(&s.market_submit_title)
+                .placeholder("Title")
+                .label("Title")
+                .width(None)
+                .height(36.0)
+                .on_edit(|st: &mut State| &mut st.market_submit_title)
+                .build(&k)
+                .key("market-submit-title"),
+        )
+        .child(
+            TextInput::new(&s.market_submit_summary)
+                .placeholder("Summary")
+                .label("Summary")
+                .width(None)
+                .height(36.0)
+                .on_edit(|st: &mut State| &mut st.market_submit_summary)
+                .build(&k)
+                .key("market-submit-summary"),
+        )
+        .child(
+            TextInput::new(&s.market_submit_body)
+                .placeholder(body_hint)
+                .label("Body")
+                .width(None)
+                .height(72.0)
+                .on_edit(|st: &mut State| &mut st.market_submit_body)
+                .build(&k)
+                .key("market-submit-body"),
+        )
+        .child(
+            Button::new("Submit")
+                .on_press(|st: &mut State| crate::marketplace::submit(st))
+                .build(&k)
+                .key("market-submit-btn"),
+        );
+
+    let pending: Vec<_> = s
+        .market_submissions
+        .iter()
+        .filter(|row| row.is_pending())
+        .cloned()
+        .collect();
+    let review_queue = if pending.is_empty() {
+        col()
+            .key("market-review-empty")
+            .w_full()
+            .padding(12.0)
+            .gap(4.0)
+            .radius(RADIUS)
+            .fill(k.c.bg_base)
+            .border(1.0, k.c.border_muted)
+            .child(text("Review queue").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+            .child(
+                text("No pending submissions.")
+                    .font(FONT_UI)
+                    .color(k.c.text_muted),
+            )
+    } else {
+        let mut cards = col()
+            .key("market-review")
+            .w_full()
+            .gap(8.0)
+            .child(text("Review queue").font(FONT_UI_SEMIBOLD).color(k.c.text_base));
+        for (index, submission) in pending.iter().enumerate() {
+            let approve_id = submission.id.clone();
+            let reject_id = submission.id.clone();
+            cards = cards.child(
+                col()
+                    .key(format!("market-pending-{index}"))
+                    .w_full()
+                    .padding(12.0)
+                    .gap(8.0)
+                    .radius(RADIUS)
+                    .fill(k.c.bg_base)
+                    .border(1.0, k.c.border_muted)
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .child(
+                                text(submission.title.clone())
+                                    .font(FONT_UI_SEMIBOLD)
+                                    .color(k.c.text_base),
+                            )
+                            .child(spacer())
+                            .child(
+                                text(submission.kind_label())
+                                    .font(FONT_UI)
+                                    .color(k.c.text_muted),
+                            ),
+                    )
+                    .child(
+                        text(submission.summary.clone())
+                            .font(FONT_UI)
+                            .color(k.c.text_muted),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .child(
+                                Button::new("Approve")
+                                    .on_press(move |st: &mut State| {
+                                        crate::marketplace::approve_submission(
+                                            st,
+                                            approve_id.clone(),
+                                        );
+                                    })
+                                    .build(&k)
+                                    .key(format!("market-approve-{index}")),
+                            )
+                            .child(
+                                Button::new("Reject")
+                                    .on_press(move |st: &mut State| {
+                                        crate::marketplace::reject_submission(st, reject_id.clone());
+                                    })
+                                    .build(&k)
+                                    .key(format!("market-reject-{index}")),
+                            )
+                            .child(spacer())
+                            .child(
+                                text(submission.slug.clone())
+                                    .font(FONT_UI)
+                                    .color(k.c.text_muted),
+                            ),
+                    ),
+            );
+        }
+        cards
+    };
+
     let market_pane = col()
         .key("market")
         .w_full()
@@ -438,7 +612,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(text("Marketplace").font(FONT_MD).color(k.c.text_base))
         .child(
             text(
-                "Agents clone a template. Plugins and skills write into .opencode on the selected agent runner workspace.",
+                "Install listings, submit new agents/plugins/skills for review, and approve the pending queue.",
             )
             .font(FONT_UI)
             .color(k.c.text_muted),
@@ -461,6 +635,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .color(k.c.text_muted),
                 ),
         )
+        .child(submit_form)
+        .child(review_queue)
         .child(market_cards);
 
     let main_pane = if s.screen == 1 {

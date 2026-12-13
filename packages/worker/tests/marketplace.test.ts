@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   SEED_LISTINGS,
+  approveSubmission,
+  createSubmission,
   findSeedListing,
   installFromListing,
   nextInstalledAgentId,
@@ -8,10 +10,16 @@ import {
   planSkillInstall,
   pluginInstallForwardBody,
   pluginWorkspacePaths,
+  rejectSubmission,
+  resetMemoryMarketplace,
   skillInstallForwardBody,
   skillWorkspacePaths,
 } from "../src/marketplace.ts";
 import worker from "../src/index.ts";
+
+function clearMemory() {
+  resetMemoryMarketplace();
+}
 
 describe("marketplace helpers", () => {
   test("seeds agents, plugins, and skills", () => {
@@ -236,6 +244,131 @@ describe("marketplace routes", () => {
       env,
     );
     expect(res.status).toBe(404);
+  });
+});
+
+describe("marketplace review queue", () => {
+  const env = {
+    BOTBOX_ENV: "test",
+    DB: undefined,
+    SESSION_HUB: undefined,
+  } as never;
+
+  test("createSubmission builds a pending agent row", () => {
+    const submission = createSubmission({
+      slug: "desk-notes",
+      title: "Desk notes",
+      summary: "Short desk",
+      category: "agents",
+      instructions: "Keep notes.",
+      defaultProviderProfileId: "profile_openai",
+    });
+    expect(submission.status).toBe("pending");
+    expect(submission.category).toBe("agents");
+    expect(approveSubmission(submission).listing.slug).toBe("desk-notes");
+    expect(rejectSubmission(submission).status).toBe("rejected");
+  });
+
+  test("submit → list pending → approve promotes listing", async () => {
+    clearMemory();
+    const submit = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/submissions", {
+        method: "POST",
+        body: JSON.stringify({
+          slug: "cite-lite",
+          title: "Cite lite",
+          summary: "Lite cites",
+          category: "plugins",
+          files: [{ path: "index.ts", content: "export default {}" }],
+        }),
+      }),
+      env,
+    );
+    expect(submit.status).toBe(201);
+    const created = (await submit.json()) as { id: string; status: string };
+    expect(created.status).toBe("pending");
+
+    const pending = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/submissions?status=pending"),
+      env,
+    );
+    expect(pending.status).toBe(200);
+    const pendingBody = (await pending.json()) as { items: { id: string }[] };
+    expect(pendingBody.items.some((item) => item.id === created.id)).toBe(true);
+
+    const approve = await worker.fetch(
+      new Request(`http://localhost/v1/marketplace/submissions/${created.id}/approve`, {
+        method: "POST",
+        body: "{}",
+      }),
+      env,
+    );
+    expect(approve.status).toBe(200);
+    const approved = (await approve.json()) as {
+      listing: { slug: string; category: string };
+      submission: { status: string };
+    };
+    expect(approved.submission.status).toBe("approved");
+    expect(approved.listing.slug).toBe("cite-lite");
+    expect(approved.listing.category).toBe("plugins");
+
+    const listings = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/listings/cite-lite"),
+      env,
+    );
+    expect(listings.status).toBe(200);
+  });
+
+  test("reject marks submission rejected", async () => {
+    clearMemory();
+    const submit = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/submissions", {
+        method: "POST",
+        body: JSON.stringify({
+          slug: "queue-lite",
+          title: "Queue lite",
+          summary: "Lite queue skill",
+          category: "skills",
+          files: [
+            {
+              path: "SKILL.md",
+              content: "---\nname: Queue lite\ndescription: Lite\n---\n\nWait on queue.\n",
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    const created = (await submit.json()) as { id: string };
+    const reject = await worker.fetch(
+      new Request(`http://localhost/v1/marketplace/submissions/${created.id}/reject`, {
+        method: "POST",
+        body: "{}",
+      }),
+      env,
+    );
+    expect(reject.status).toBe(200);
+    const body = (await reject.json()) as { status: string };
+    expect(body.status).toBe("rejected");
+  });
+
+  test("submit rejects seed slug collision", async () => {
+    clearMemory();
+    const res = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/submissions", {
+        method: "POST",
+        body: JSON.stringify({
+          slug: "research-desk",
+          title: "Dup",
+          summary: "Dup",
+          category: "agents",
+          instructions: "x",
+          defaultProviderProfileId: "profile_openai",
+        }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(409);
   });
 });
 

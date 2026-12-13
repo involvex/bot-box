@@ -5,7 +5,7 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rune::Waker;
+use rune::{TextEdit, Waker};
 use serde::Deserialize;
 
 use crate::stream::{parse_worker_url, WorkerEndpoint};
@@ -55,6 +55,30 @@ pub struct InstalledSkill {
     pub agent_id: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarketSubmission {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub category: String,
+    pub status: String,
+}
+
+impl MarketSubmission {
+    pub fn is_pending(&self) -> bool {
+        self.status == "pending"
+    }
+
+    pub fn kind_label(&self) -> &'static str {
+        match self.category.as_str() {
+            "plugins" => "Plugin",
+            "skills" => "Skill",
+            _ => "Agent",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct ListingDto {
     id: String,
@@ -68,6 +92,23 @@ struct ListingDto {
 #[derive(Deserialize)]
 struct ListResponse {
     items: Vec<ListingDto>,
+}
+
+#[derive(Deserialize)]
+struct SubmissionDto {
+    id: String,
+    slug: String,
+    title: String,
+    summary: String,
+    #[serde(default)]
+    category: String,
+    #[serde(default)]
+    status: String,
+}
+
+#[derive(Deserialize)]
+struct SubmissionsResponse {
+    items: Vec<SubmissionDto>,
 }
 
 #[derive(Deserialize)]
@@ -106,9 +147,12 @@ struct InstallSkillDto {
 
 enum MarketNote {
     Listings(Vec<MarketListing>),
+    Submissions(Vec<MarketSubmission>),
     Installed(InstalledAgent),
     PluginInstalled(InstalledPlugin),
     SkillInstalled(InstalledSkill),
+    Submitted(MarketSubmission),
+    Reviewed(MarketSubmission),
     Failed(String),
 }
 
@@ -138,9 +182,12 @@ pub fn poll(state: &mut State) -> bool {
                 matches!(
                     note,
                     MarketNote::Listings(_)
+                        | MarketNote::Submissions(_)
                         | MarketNote::Installed(_)
                         | MarketNote::PluginInstalled(_)
                         | MarketNote::SkillInstalled(_)
+                        | MarketNote::Submitted(_)
+                        | MarketNote::Reviewed(_)
                         | MarketNote::Failed(_)
                 )
             }) {
@@ -162,6 +209,55 @@ pub fn poll(state: &mut State) -> bool {
                 } else {
                     format!("{} listings", state.market_listings.len())
                 };
+            }
+            MarketNote::Submissions(items) => {
+                state.market_submissions = items;
+                let pending = state
+                    .market_submissions
+                    .iter()
+                    .filter(|row| row.is_pending())
+                    .count();
+                if pending > 0 {
+                    state.market_status = format!(
+                        "{} listings · {} pending",
+                        state.market_listings.len(),
+                        pending
+                    );
+                }
+            }
+            MarketNote::Submitted(submission) => {
+                if !state
+                    .market_submissions
+                    .iter()
+                    .any(|row| row.id == submission.id)
+                {
+                    state.market_submissions.push(submission.clone());
+                }
+                state.market_submit_title = TextEdit::new("");
+                state.market_submit_summary = TextEdit::new("");
+                state.market_submit_body = TextEdit::new("");
+                state.market_status = format!("Submitted {}", submission.title);
+            }
+            MarketNote::Reviewed(submission) => {
+                if let Some(row) = state
+                    .market_submissions
+                    .iter_mut()
+                    .find(|row| row.id == submission.id)
+                {
+                    *row = submission.clone();
+                }
+                state.market_status = format!(
+                    "{} {}",
+                    if submission.status == "approved" {
+                        "Approved"
+                    } else {
+                        "Rejected"
+                    },
+                    submission.title
+                );
+                if submission.status == "approved" {
+                    refresh(state);
+                }
             }
             MarketNote::Installed(agent) => {
                 if !state.agents.iter().any(|row| row.id == agent.id) {
@@ -221,24 +317,250 @@ pub fn refresh(state: &mut State) {
     std::thread::spawn(move || {
         match http_json(&endpoint, "GET", "/v1/marketplace/listings", None) {
             Ok(raw) => match serde_json::from_str::<ListResponse>(&raw) {
-                Ok(body) => note(MarketNote::Listings(
-                    body.items
-                        .into_iter()
-                        .map(|item| MarketListing {
-                            id: item.id,
-                            slug: item.slug,
-                            title: item.title,
-                            summary: item.summary,
-                            category: if item.category.is_empty() {
-                                "agents".into()
-                            } else {
-                                item.category
-                            },
-                        })
-                        .collect(),
-                )),
+                Ok(body) => {
+                    note(MarketNote::Listings(
+                        body.items
+                            .into_iter()
+                            .map(|item| MarketListing {
+                                id: item.id,
+                                slug: item.slug,
+                                title: item.title,
+                                summary: item.summary,
+                                category: if item.category.is_empty() {
+                                    "agents".into()
+                                } else {
+                                    item.category
+                                },
+                            })
+                            .collect(),
+                    ));
+                    match http_json(
+                        &endpoint,
+                        "GET",
+                        "/v1/marketplace/submissions?status=pending",
+                        None,
+                    ) {
+                        Ok(sub_raw) => match serde_json::from_str::<SubmissionsResponse>(&sub_raw)
+                        {
+                            Ok(subs) => note(MarketNote::Submissions(
+                                subs.items
+                                    .into_iter()
+                                    .map(|item| MarketSubmission {
+                                        id: item.id,
+                                        slug: item.slug,
+                                        title: item.title,
+                                        summary: item.summary,
+                                        category: if item.category.is_empty() {
+                                            "agents".into()
+                                        } else {
+                                            item.category
+                                        },
+                                        status: if item.status.is_empty() {
+                                            "pending".into()
+                                        } else {
+                                            item.status
+                                        },
+                                    })
+                                    .collect(),
+                            )),
+                            Err(err) => note(MarketNote::Failed(err.to_string())),
+                        },
+                        Err(err) => note(MarketNote::Failed(err)),
+                    }
+                }
                 Err(err) => note(MarketNote::Failed(err.to_string())),
             },
+            Err(err) => note(MarketNote::Failed(err)),
+        }
+    });
+}
+
+fn slugify(title: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for ch in title.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            dash = false;
+        } else if !out.is_empty() && !dash {
+            out.push('-');
+            dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+fn escape_json(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 8);
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+pub fn submit(state: &mut State) {
+    if is_busy() {
+        return;
+    }
+    let title = state.market_submit_title.text.trim().to_string();
+    let summary = state.market_submit_summary.text.trim().to_string();
+    let body = state.market_submit_body.text.trim().to_string();
+    if title.is_empty() || summary.is_empty() || body.is_empty() {
+        state.market_status = "error: title, summary, and body required".into();
+        return;
+    }
+    let slug = slugify(&title);
+    if slug.is_empty() {
+        state.market_status = "error: title must yield a slug".into();
+        return;
+    }
+    let endpoint = match parse_worker_url(&state.worker_url) {
+        Ok(endpoint) => endpoint,
+        Err(message) => {
+            state.market_status = format!("error url: {message}");
+            return;
+        }
+    };
+    let payload = match state.market_submit_category {
+        1 => format!(
+            r#"{{"slug":"{slug}","title":"{}","summary":"{}","category":"plugins","files":[{{"path":"index.ts","content":"{}"}}]}}"#,
+            escape_json(&title),
+            escape_json(&summary),
+            escape_json(&body),
+        ),
+        2 => {
+            let skill_md = if body.contains("---") {
+                body.clone()
+            } else {
+                format!(
+                    "---\nname: {title}\ndescription: {summary}\n---\n\n{body}\n"
+                )
+            };
+            format!(
+                r#"{{"slug":"{slug}","title":"{}","summary":"{}","category":"skills","files":[{{"path":"SKILL.md","content":"{}"}}]}}"#,
+                escape_json(&title),
+                escape_json(&summary),
+                escape_json(&skill_md),
+            )
+        }
+        _ => format!(
+            r#"{{"slug":"{slug}","title":"{}","summary":"{}","category":"agents","instructions":"{}","defaultProviderProfileId":"{}"}}"#,
+            escape_json(&title),
+            escape_json(&summary),
+            escape_json(&body),
+            State::provider_profile_id(state.provider),
+        ),
+    };
+    set_busy(true);
+    state.market_status = "Submitting…".into();
+    std::thread::spawn(move || {
+        match http_json(
+            &endpoint,
+            "POST",
+            "/v1/marketplace/submissions",
+            Some(payload.as_bytes()),
+        ) {
+            Ok(raw) => match serde_json::from_str::<SubmissionDto>(&raw) {
+                Ok(item) => note(MarketNote::Submitted(MarketSubmission {
+                    id: item.id,
+                    slug: item.slug,
+                    title: item.title,
+                    summary: item.summary,
+                    category: if item.category.is_empty() {
+                        "agents".into()
+                    } else {
+                        item.category
+                    },
+                    status: if item.status.is_empty() {
+                        "pending".into()
+                    } else {
+                        item.status
+                    },
+                })),
+                Err(err) => note(MarketNote::Failed(err.to_string())),
+            },
+            Err(err) => note(MarketNote::Failed(err)),
+        }
+    });
+}
+
+pub fn approve_submission(state: &mut State, submission_id: String) {
+    review_submission(state, submission_id, "approve");
+}
+
+pub fn reject_submission(state: &mut State, submission_id: String) {
+    review_submission(state, submission_id, "reject");
+}
+
+fn review_submission(state: &mut State, submission_id: String, action: &str) {
+    if is_busy() || submission_id.is_empty() {
+        return;
+    }
+    let endpoint = match parse_worker_url(&state.worker_url) {
+        Ok(endpoint) => endpoint,
+        Err(message) => {
+            state.market_status = format!("error url: {message}");
+            return;
+        }
+    };
+    set_busy(true);
+    state.market_status = if action == "approve" {
+        "Approving…".into()
+    } else {
+        "Rejecting…".into()
+    };
+    let path = format!(
+        "/v1/marketplace/submissions/{}/{action}",
+        encode_path_segment(&submission_id)
+    );
+    let approve = action == "approve";
+    std::thread::spawn(move || {
+        match http_json(&endpoint, "POST", &path, Some(b"{}")) {
+            Ok(raw) => {
+                let dto = if approve {
+                    #[derive(Deserialize)]
+                    struct ApproveResponse {
+                        submission: SubmissionDto,
+                    }
+                    serde_json::from_str::<ApproveResponse>(&raw).map(|body| body.submission)
+                } else {
+                    serde_json::from_str::<SubmissionDto>(&raw)
+                };
+                match dto {
+                    Ok(item) => note(MarketNote::Reviewed(MarketSubmission {
+                        id: item.id,
+                        slug: item.slug,
+                        title: item.title,
+                        summary: item.summary,
+                        category: if item.category.is_empty() {
+                            "agents".into()
+                        } else {
+                            item.category
+                        },
+                        status: if item.status.is_empty() {
+                            if approve {
+                                "approved".into()
+                            } else {
+                                "rejected".into()
+                            }
+                        } else {
+                            item.status
+                        },
+                    })),
+                    Err(err) => note(MarketNote::Failed(err.to_string())),
+                }
+            }
             Err(err) => note(MarketNote::Failed(err)),
         }
     });
@@ -454,5 +776,11 @@ mod tests {
     fn path_segment_keeps_slug_safe_chars() {
         assert_eq!(encode_path_segment("research-desk"), "research-desk");
         assert_eq!(encode_path_segment("a b"), "a%20b");
+    }
+
+    #[test]
+    fn slugify_title() {
+        assert_eq!(slugify("Desk Notes"), "desk-notes");
+        assert_eq!(slugify("  Cite!! Lite  "), "cite-lite");
     }
 }
