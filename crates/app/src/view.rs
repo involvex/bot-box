@@ -8,6 +8,7 @@ use crate::State;
 const TITLEBAR_H: f32 = 28.0;
 const TOOLBAR_H: f32 = 50.0;
 const SIDEBAR_W: f32 = 200.0;
+const COMPACT_W: f32 = 700.0;
 const RADIUS: f32 = 6.0;
 const SPRING: Spring = Spring::new(0.28, 0.0);
 
@@ -89,6 +90,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = rune_theme_opencode::kit(dark);
     let [top, right, bottom, left] = cx.safe_area();
     let bottom_pad = bottom.max(cx.keyboard_inset());
+    let compact = cx.window_width() < COMPACT_W;
 
     let title_strip = el()
         .key("titlebar")
@@ -96,14 +98,106 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h(titlebar_h())
         .fill(k.c.bg_deep);
 
-    let runner_label = match s.runner_status.as_str() {
-        "connected" => "Runner · connected",
-        "connecting" => "Runner · connecting",
-        "error" => "Runner · error",
-        _ => "Runner · offline",
+    let runner_label = if compact {
+        match s.runner_status.as_str() {
+            "connected" => "Live",
+            "connecting" => "Connecting",
+            "error" => "Error",
+            _ => "Offline",
+        }
+    } else {
+        match s.runner_status.as_str() {
+            "connected" => "Runner · connected",
+            "connecting" => "Runner · connecting",
+            "error" => "Runner · error",
+            _ => "Runner · offline",
+        }
     };
 
-    let toolbar = row()
+    let runner_badge = row()
+        .key("runner-badge")
+        .h(28.0)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(
+            el()
+                .size(8.0, 8.0)
+                .radius(4.0)
+                .fill(if s.runner_status == "connected" {
+                    k.c.success.icon
+                } else {
+                    k.c.border_base
+                }),
+        )
+        .child(text(runner_label).font(FONT_UI).color(k.c.text_muted));
+
+    let queue_toggle = Button::new(if compact {
+        if s.queue_open { "Hide" } else { "Queue" }
+    } else if s.queue_open {
+        "Hide queue"
+    } else {
+        "Show queue"
+    })
+    .on_press(|s: &mut State| s.queue_open = !s.queue_open)
+    .build(&k)
+    .key("queue-toggle");
+
+    let send = row()
+        .key("send")
+        .h(28.0)
+        .px(12.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(k.c.bg_accent)
+        .motion(SPRING)
+        .on_press(|s: &mut State| {
+            s.prompt = "Summarize the current workspace.".into();
+            if !s.stream.is_empty() {
+                s.stream.push('\n');
+            }
+            s.stream.push_str(&format!(
+                "→ {} · sample turn queued",
+                State::provider_label(s.provider)
+            ));
+        })
+        .child(
+            text(if compact { "Send" } else { "Send sample" })
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_inverse),
+        );
+
+    let toolbar = if compact {
+        col()
+            .key("toolbar")
+            .w_full()
+            .px(12.0)
+            .py(8.0)
+            .gap(8.0)
+            .fill(k.c.bg_deep)
+            .child(
+                row()
+                    .w_full()
+                    .h(28.0)
+                    .gap(8.0)
+                    .center_y()
+                    .child(text(crate::TITLE).font(FONT_MD).color(k.c.text_base))
+                    .child(spacer())
+                    .child(runner_badge),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .child(queue_toggle)
+                    .child(spacer())
+                    .child(send),
+            )
+    } else {
+        row()
         .key("toolbar")
         .w_full()
         .h(TOOLBAR_H)
@@ -113,80 +207,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(k.c.bg_deep)
         .child(text(crate::TITLE).font(FONT_MD).color(k.c.text_base))
         .child(spacer())
-        .child(
-            row()
-                .key("runner-badge")
-                .h(28.0)
-                .px(10.0)
-                .gap(6.0)
-                .center_y()
-                .radius(RADIUS)
-                .fill(k.c.layer_01)
-                .border(1.0, k.c.border_muted)
-                .child(
-                    el()
-                        .size(8.0, 8.0)
-                        .radius(4.0)
-                        .fill(if s.runner_status == "connected" {
-                            k.c.success.icon
-                        } else {
-                            k.c.border_base
-                        }),
-                )
-                .child(text(runner_label).font(FONT_UI).color(k.c.text_muted)),
-        )
-        .child(
-            Button::new(if s.queue_open {
-                "Hide queue"
-            } else {
-                "Show queue"
-            })
-            .on_press(|s: &mut State| s.queue_open = !s.queue_open)
-            .build(&k)
-            .key("queue-toggle"),
-        )
-        .child(
-            row()
-                .key("send")
-                .h(28.0)
-                .px(12.0)
-                .center_y()
-                .radius(RADIUS)
-                .fill(k.c.bg_accent)
-                .motion(SPRING)
-                .on_press(|s: &mut State| {
-                    s.prompt = "Summarize the current workspace.".into();
-                    if !s.stream.is_empty() {
-                        s.stream.push('\n');
-                    }
-                    s.stream.push_str(&format!(
-                        "→ {} · sample turn queued",
-                        State::provider_label(s.provider)
-                    ));
-                })
-                .child(
-                    text("Send sample")
-                        .font(FONT_UI_SEMIBOLD)
-                        .color(k.c.text_inverse),
-                ),
-        );
+        .child(runner_badge)
+        .child(queue_toggle)
+        .child(send)
+    };
 
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
-
-    let sidebar = col()
-        .key("sidebar")
-        .w(SIDEBAR_W)
-        .h_full()
-        .padding(8.0)
-        .gap(4.0)
-        .fill(k.c.bg_base)
-        .child(text("Agents").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
-        .child(nav_item(&k, "Primary", "nav-agent-0", s.nav == 0, 0))
-        .child(nav_item(&k, "Research", "nav-agent-1", s.nav == 1, 1))
-        .child(spacer().h(8.0))
-        .child(text("Views").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
-        .child(nav_item(&k, "Chat", "nav-chat", s.nav == 2, 2))
-        .child(nav_item(&k, "Providers", "nav-providers", s.nav == 3, 3));
 
     let provider_name = State::provider_label(s.provider);
     let stream_body = if s.stream.is_empty() {
@@ -199,6 +225,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .key("providers")
         .w_full()
         .gap(8.0)
+        .flex_wrap()
         .child(provider_chip(&k, "OpenAI", "prov-0", s.provider == 0, 0))
         .child(provider_chip(&k, "Kilo", "prov-1", s.provider == 1, 1))
         .child(provider_chip(&k, "Gemini", "prov-2", s.provider == 2, 2))
@@ -243,26 +270,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .fill(k.c.bg_base)
                 .border(1.0, k.c.border_muted)
                 .child(
-                    text(if s.prompt.is_empty() {
-                        "Prompt (local draft — wire to /v1/chat/stream)"
-                    } else {
+                    text(if !s.prompt.is_empty() {
                         s.prompt.as_str()
+                    } else if compact {
+                        "Message"
+                    } else {
+                        "Prompt"
                     })
                     .font(FONT_UI)
                     .color(k.c.text_muted),
-                )
-                .child(
-                    text("Wire prompts to /v1/chat/stream")
-                        .font(FONT_UI)
-                        .color(k.c.text_faint),
                 ),
         );
 
-    let queue_drawer = if s.queue_open {
-        col()
+    let queue_open = if s.queue_open {
+        let drawer = col()
             .key("queue-drawer")
-            .w(220.0)
-            .h_full()
             .padding(12.0)
             .gap(8.0)
             .fill(k.c.bg_base)
@@ -286,19 +308,63 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     })
                     .build(&k)
                     .key("queue-add"),
-            )
+            );
+        if compact {
+            drawer.w_full().h(160.0)
+        } else {
+            drawer.w(220.0).h_full()
+        }
+    } else if compact {
+        el().key("queue-drawer-closed").w_full().h(0.0)
     } else {
         el().key("queue-drawer-closed").w(0.0).h_full()
     };
 
-    let body = row()
-        .key("body")
-        .w_full()
-        .grow(1.0)
-        .child(sidebar)
-        .child(el().w(1.0).h_full().fill(k.c.border_muted))
-        .child(chat_pane)
-        .child(queue_drawer);
+    let body = if compact {
+        let agent_strip = row()
+            .key("agent-strip")
+            .w_full()
+            .px(12.0)
+            .py(8.0)
+            .gap(8.0)
+            .flex_wrap()
+            .fill(k.c.bg_base)
+            .child(provider_chip(&k, "Primary", "nav-agent-0", s.nav == 0, 0))
+            .child(provider_chip(&k, "Research", "nav-agent-1", s.nav == 1, 1));
+        col()
+            .key("body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(agent_strip)
+            .child(el().w_full().h(1.0).fill(k.c.border_muted))
+            .child(queue_open)
+            .child(chat_pane.min_h(0.0))
+    } else {
+        let sidebar = col()
+            .key("sidebar")
+            .w(SIDEBAR_W)
+            .h_full()
+            .padding(8.0)
+            .gap(4.0)
+            .fill(k.c.bg_base)
+            .child(text("Agents").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
+            .child(nav_item(&k, "Primary", "nav-agent-0", s.nav == 0, 0))
+            .child(nav_item(&k, "Research", "nav-agent-1", s.nav == 1, 1))
+            .child(spacer().h(8.0))
+            .child(text("Views").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
+            .child(nav_item(&k, "Chat", "nav-chat", s.nav == 2, 2))
+            .child(nav_item(&k, "Providers", "nav-providers", s.nav == 3, 3));
+        row()
+            .key("body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(sidebar)
+            .child(el().w(1.0).h_full().fill(k.c.border_muted))
+            .child(chat_pane.min_w(0.0))
+            .child(queue_open)
+    };
 
     let layer = Vec::new();
     let shell = col()

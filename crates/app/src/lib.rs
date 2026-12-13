@@ -90,6 +90,21 @@ mod tests {
     }
 
     #[test]
+    fn phone_width_stacks_instead_of_sidebar() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (390.0, 844.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("sidebar").is_none());
+        assert!(rt.find("agent-strip").is_some());
+        assert!(rt.find("content").is_some());
+        assert!(rt.find("toolbar").is_some());
+    }
+
+    #[test]
     fn send_sample_appends_stream() {
         let mut rt = Runtime::new(
             State::default(),
