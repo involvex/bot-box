@@ -1,0 +1,7 @@
+{
+  "type": "queue_status",
+  "taskId": "task_1",
+  "agentId": "agent_1",
+  "status": "pending",
+  "detail": "awaiting approval"
+}

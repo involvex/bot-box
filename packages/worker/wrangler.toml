@@ -1,0 +1,20 @@
+name = "bot-box-worker"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bot-box"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "migrations"
+
+[durable_objects]
+bindings = [{ name = "SESSION_HUB", class_name = "SessionHub" }]
+
+[[migrations]]
+tag = "v1"
+new_classes = ["SessionHub"]
+
+[vars]
+BOTBOX_ENV = "dev"

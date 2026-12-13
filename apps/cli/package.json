@@ -1,0 +1,23 @@
+{
+  "name": "@botbox/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "botbox": "./src/cli.ts"
+  },
+  "scripts": {
+    "dev": "bun run ./src/cli.ts",
+    "start": "bun run ./src/cli.ts",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "build": "bun build ./src/cli.ts --outdir ./dist --target bun"
+  },
+  "dependencies": {
+    "@botbox/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@botbox/typescript-config": "workspace:*",
+    "bun-types": "1.5.0-canary.20261212T140904",
+    "typescript": "^5.8.3"
+  }
+}

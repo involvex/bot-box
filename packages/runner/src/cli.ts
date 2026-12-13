@@ -1,0 +1,152 @@
+#!/usr/bin/env bun
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
+import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.ts";
+
+type RunnerConfig = {
+  workerUrl: string;
+  token: string;
+  workspaceRoot: string;
+  localBaseUrl: string;
+  localApiKey?: string;
+  approvalMode: "ask" | "allow";
+};
+
+function loadConfig(): RunnerConfig {
+  return {
+    workerUrl: process.env.BOTBOX_WORKER_URL ?? "http://127.0.0.1:8787",
+    token: process.env.BOTBOX_RUNNER_TOKEN ?? "",
+    workspaceRoot: process.env.BOTBOX_WORKSPACE_ROOT ?? join(process.cwd(), ".botbox-workspaces"),
+    localBaseUrl: process.env.BOTBOX_LOCAL_BASE_URL ?? "http://127.0.0.1:4096/v1",
+    localApiKey: process.env.OPENCODE_SERVER_PASSWORD,
+    approvalMode: process.env.BOTBOX_APPROVAL === "allow" ? "allow" : "ask",
+  };
+}
+
+function wsUrl(httpUrl: string): string {
+  const u = new URL(httpUrl);
+  u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+  u.pathname = "/v1/runner/ws";
+  return u.toString();
+}
+
+async function main() {
+  const config = loadConfig();
+  mkdirSync(config.workspaceRoot, { recursive: true });
+  const queue = new TaskQueue(config.approvalMode);
+
+  console.log(`[botbox-runner] workspace root: ${config.workspaceRoot}`);
+  console.log(`[botbox-runner] connecting to ${config.workerUrl}`);
+  console.log(`[botbox-runner] approval mode: ${config.approvalMode}`);
+
+  let attempt = 0;
+  while (true) {
+    attempt += 1;
+    try {
+      await connectOnce(config, queue);
+      attempt = 0;
+    } catch (err) {
+      const delay = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
+      console.error(
+        `[botbox-runner] disconnected: ${err instanceof Error ? err.message : err}; retry in ${delay}ms`,
+      );
+      await Bun.sleep(delay);
+    }
+  }
+}
+
+async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
+  const ws = new WebSocket(wsUrl(config.workerUrl), {
+    headers: config.token ? { authorization: `Bearer ${config.token}` } : {},
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener("open", () => resolve(), { once: true });
+    ws.addEventListener("error", (ev) => reject(ev), { once: true });
+  });
+
+  console.log("[botbox-runner] connected");
+  ws.send(
+    JSON.stringify({
+      type: "runner_status",
+      runnerId: "runner_default",
+      status: "connected",
+      detail: "ready",
+    } satisfies BotBoxEvent),
+  );
+
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener("close", () => resolve());
+    ws.addEventListener("error", (ev) => reject(ev));
+    ws.addEventListener("message", async (ev) => {
+      let msg: {
+        kind?: string;
+        sessionId?: string;
+        agentId?: string;
+        model?: string;
+        baseUrl?: string;
+        secretName?: string;
+        messages?: ChatMessage[];
+        taskId?: string;
+        action?: string;
+        detail?: string;
+      };
+      try {
+        msg = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+
+      const send = (event: BotBoxEvent) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
+      };
+
+      if (msg.kind === "chat_stream") {
+        const agentId = msg.agentId ?? "agent_1";
+        const path = workspaceForAgent(config.workspaceRoot, agentId);
+        mkdirSync(path, { recursive: true });
+        send({
+          type: "workspace",
+          agentId,
+          path,
+          label: agentId,
+        });
+        await streamLocalCompatible({
+          baseUrl: msg.baseUrl || config.localBaseUrl,
+          apiKey: config.localApiKey,
+          model: msg.model || "",
+          messages: msg.messages ?? [],
+          sessionId: msg.sessionId ?? "ses_local",
+          agentId,
+          onEvent: send,
+        });
+        return;
+      }
+
+      if (msg.kind === "queue_enqueue") {
+        const taskId = msg.taskId ?? `task_${crypto.randomUUID().slice(0, 8)}`;
+        send(queue.enqueue(taskId, msg.agentId ?? "agent_1", msg.detail ?? ""));
+        return;
+      }
+
+      if (msg.kind === "queue_approve" && msg.taskId) {
+        const event = queue.approve(msg.taskId);
+        if (event) send(event);
+        return;
+      }
+
+      if (msg.kind === "queue_reject" && msg.taskId) {
+        const event = queue.reject(msg.taskId);
+        if (event) send(event);
+      }
+    });
+  });
+}
+
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

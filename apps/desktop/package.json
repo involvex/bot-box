@@ -1,0 +1,10 @@
+{
+  "name": "@botbox/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "cd ../.. && rune dev",
+    "check": "cd ../.. && rune check",
+    "build": "cd ../.. && cargo build -p desktop --release"
+  }
+}

@@ -1,0 +1,691 @@
+//! Android APK packager for this workspace.
+//!
+//! Usage:
+//!   cargo xtask android [--abi arm64-v8a|x86_64] [--release] [--build-only]
+//!
+//! Builds a signed debug APK and prints adb install/launch lines.
+//! Does not run adb — install and start the APK yourself.
+
+// `env::set_var` is unsafe on edition 2024; used only before spawning cargo.
+#![allow(unsafe_code)]
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+const APP_PACKAGE: &str = "dev.botbox.app";
+const LIB_STEM: &str = "bot_box";
+const KOTLIN_FILES: &[&str] = &[
+    "RuneActivity.kt",
+    "RuneClipboard.kt",
+    "RuneClipboardProvider.kt",
+    "RuneCredentials.kt",
+    "RuneDisplayFeatures.kt",
+    "RuneInputConnection.kt",
+    "RuneMediaPlayer.kt",
+    "RuneSelectionOverlay.kt",
+    "RuneSpellChecker.kt",
+    "RuneUserPresence.kt",
+    "RuneView.kt",
+];
+
+fn main() -> ExitCode {
+    let mut args = env::args().skip(1);
+    let Some(cmd) = args.next() else {
+        eprintln!("usage: cargo xtask android [--abi arm64-v8a|x86_64] [--release] [--build-only]");
+        return ExitCode::FAILURE;
+    };
+    if cmd != "android" {
+        eprintln!("unknown xtask command {cmd} (expected android)");
+        return ExitCode::FAILURE;
+    }
+
+    let mut abi = "x86_64".to_string();
+    let mut release = false;
+    let mut build_only = true;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--abi" => {
+                abi = args.next().unwrap_or_else(|| "x86_64".into());
+            }
+            "--release" => release = true,
+            "--build-only" => build_only = true,
+            "--install-hint" => build_only = true,
+            other => {
+                eprintln!("unknown flag {other}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let _ = build_only;
+
+    if let Err(err) = run_android(&abi, release) {
+        eprintln!("error: {err}");
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn run_android(abi: &str, release: bool) -> Result<(), String> {
+    let (target, _) = match abi {
+        "arm64-v8a" => ("aarch64-linux-android", abi),
+        "x86_64" => ("x86_64-linux-android", abi),
+        other => return Err(format!("unsupported ABI {other} (expected arm64-v8a or x86_64)")),
+    };
+
+    let root = workspace_root()?;
+    let pin = read_rune_pin(&root.join("Cargo.toml"))?;
+    let profile = if release { "release" } else { "debug" };
+
+    let sdk = env::var("ANDROID_HOME")
+        .or_else(|_| env::var("ANDROID_SDK_ROOT"))
+        .map_err(|_| "ANDROID_HOME (or ANDROID_SDK_ROOT) is not set".to_string())?;
+    let sdk = PathBuf::from(sdk);
+    if !sdk.is_dir() {
+        return Err(format!("Android SDK not found at {}", sdk.display()));
+    }
+
+    let ndk = find_ndk(&sdk)?;
+    let platform_dir = newest_subdir(&sdk.join("platforms"), "android-")?;
+    let build_tools = newest_subdir(&sdk.join("build-tools"), "")?;
+    let android_jar = platform_dir.join("android.jar");
+    if !android_jar.is_file() {
+        return Err(format!("missing {}", android_jar.display()));
+    }
+
+    let prebuilt = ndk_prebuilt(&ndk)?;
+    let ndk_bin = ndk.join("toolchains/llvm/prebuilt").join(&prebuilt).join("bin");
+    let clang = newest_clang(&ndk_bin, target)?;
+    let ar = ndk_bin.join(if cfg!(windows) { "llvm-ar.exe" } else { "llvm-ar" });
+
+    let target_env = target.replace('-', "_");
+    let target_upper = target_env.to_ascii_uppercase();
+    // SAFETY: single-threaded setup before cargo spawn.
+    unsafe {
+        env::set_var(format!("CC_{target_env}"), &clang);
+        env::set_var(format!("AR_{target_env}"), &ar);
+        env::set_var(format!("CARGO_TARGET_{target_upper}_LINKER"), &clang);
+    }
+
+    println!("Building app ({target}, {profile})...");
+    let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo
+        .arg("build")
+        .arg("--manifest-path")
+        .arg(root.join("Cargo.toml"))
+        .arg("--target")
+        .arg(target)
+        .arg("-p")
+        .arg("app")
+        .current_dir(&root);
+    if release {
+        cargo.arg("--release");
+    }
+    run_cmd(&mut cargo)?;
+
+    let so_name = format!("lib{LIB_STEM}.so");
+    let cargo_target = cargo_target_dir(&root);
+    let so_path = cargo_target.join(target).join(profile).join(&so_name);
+    if !so_path.is_file() {
+        return Err(format!("expected shared library missing: {}", so_path.display()));
+    }
+
+    let out = cargo_target.join("android/app").join(abi);
+    let _ = fs::remove_dir_all(&out);
+    fs::create_dir_all(out.join(format!("apk/lib/{abi}"))).map_err(io_err)?;
+    fs::create_dir_all(out.join("dex")).map_err(io_err)?;
+
+    let kt_dir = ensure_kotlin_host(&root, &pin)?;
+    let kotlinc_bin = resolve_kotlinc()?;
+    println!("Compiling Kotlin host (dev.rune) with {}...", kotlinc_bin.display());
+    let classes_jar = out.join("classes.jar");
+    let mut kotlinc = command_path(&kotlinc_bin);
+    kotlinc
+        .arg("-cp")
+        .arg(&android_jar)
+        .arg("-jvm-target")
+        .arg("11")
+        .arg("-d")
+        .arg(&classes_jar);
+    for name in KOTLIN_FILES {
+        kotlinc.arg(kt_dir.join(name));
+    }
+    run_cmd(&mut kotlinc)?;
+
+    let mut d8_inputs = vec![classes_jar.clone()];
+    if let Some(stdlib) = kotlin_stdlib() {
+        d8_inputs.push(stdlib);
+    }
+    let d8 = build_tools.join(if cfg!(windows) { "d8.bat" } else { "d8" });
+    let mut d8_cmd = command_path(&d8);
+    d8_cmd
+        .arg("--lib")
+        .arg(&android_jar)
+        .arg("--min-api")
+        .arg("26")
+        .arg("--output")
+        .arg(out.join("dex"));
+    for input in &d8_inputs {
+        d8_cmd.arg(input);
+    }
+    run_cmd(&mut d8_cmd)?;
+
+    println!("Packaging APK...");
+    let aapt2 = build_tools.join(if cfg!(windows) { "aapt2.exe" } else { "aapt2" });
+    let unaligned = out.join("unaligned.apk");
+    let manifest = root.join("mobile/android/AndroidManifest.xml");
+    let res_dir = root.join("mobile/android/res");
+    let compiled_res = out.join("compiled-res");
+    let _ = fs::remove_dir_all(&compiled_res);
+    fs::create_dir_all(&compiled_res).map_err(io_err)?;
+    if res_dir.is_dir() {
+        run_cmd(
+            Command::new(&aapt2)
+                .arg("compile")
+                .arg("--dir")
+                .arg(&res_dir)
+                .arg("-o")
+                .arg(&compiled_res),
+        )?;
+    }
+    let flats: Vec<PathBuf> = fs::read_dir(&compiled_res)
+        .map_err(io_err)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("flat"))
+        .collect();
+    let manifest_text = fs::read_to_string(&manifest).unwrap_or_default();
+    if flats.is_empty() && manifest_text.contains("@mipmap/") {
+        return Err(format!(
+            "manifest references @mipmap/ but aapt2 produced no .flat files under {}; check {}",
+            compiled_res.display(),
+            res_dir.display()
+        ));
+    }
+    let mut link = Command::new(&aapt2);
+    link.arg("link")
+        .arg("-I")
+        .arg(&android_jar)
+        .arg("--manifest")
+        .arg(&manifest)
+        .arg("-o")
+        .arg(&unaligned)
+        .arg("--auto-add-overlay");
+    for flat in &flats {
+        link.arg(flat);
+    }
+    run_cmd(&mut link)?;
+
+    fs::copy(out.join("dex/classes.dex"), out.join("apk/classes.dex")).map_err(io_err)?;
+    fs::copy(&so_path, out.join(format!("apk/lib/{abi}/{so_name}"))).map_err(io_err)?;
+
+    // Store classes.dex + native lib into the APK zip.
+    let apk_dir = out.join("apk");
+    zip_add(
+        &unaligned,
+        &apk_dir,
+        &[
+            PathBuf::from("classes.dex"),
+            PathBuf::from(format!("lib/{abi}/{so_name}")),
+        ],
+    )?;
+
+    let zipalign = build_tools.join(if cfg!(windows) { "zipalign.exe" } else { "zipalign" });
+    let aligned = out.join("aligned.apk");
+    run_cmd(
+        Command::new(&zipalign)
+            .arg("-f")
+            .arg("-p")
+            .arg("4")
+            .arg(&unaligned)
+            .arg(&aligned),
+    )?;
+
+    let keystore = out.join("debug.keystore");
+    if !keystore.is_file() {
+        run_cmd(
+            script_or_program("keytool")?
+                .args([
+                    "-genkeypair",
+                    "-noprompt",
+                    "-keystore",
+                ])
+                .arg(&keystore)
+                .args([
+                    "-storepass",
+                    "android",
+                    "-keypass",
+                    "android",
+                    "-alias",
+                    "androiddebugkey",
+                    "-keyalg",
+                    "RSA",
+                    "-keysize",
+                    "2048",
+                    "-validity",
+                    "10000",
+                    "-dname",
+                    "CN=Rune Debug,O=Rune,C=US",
+                ]),
+        )?;
+    }
+
+    let apk = out.join(format!("app-{abi}.apk"));
+    let apksigner = build_tools.join(if cfg!(windows) { "apksigner.bat" } else { "apksigner" });
+    run_cmd(
+        command_path(&apksigner)
+            .arg("sign")
+            .arg("--ks")
+            .arg(&keystore)
+            .arg("--ks-pass")
+            .arg("pass:android")
+            .arg("--key-pass")
+            .arg("pass:android")
+            .arg("--out")
+            .arg(&apk)
+            .arg(&aligned),
+    )?;
+
+    println!("Built APK: {}", apk.display());
+    println!();
+    println!("Install and launch (run these yourself):");
+    println!("  adb install -r \"{}\"", apk.display());
+    println!("  adb shell am start -n {APP_PACKAGE}/dev.rune.RuneActivity");
+    println!("  adb logcat -s Rune");
+    Ok(())
+}
+
+fn workspace_root() -> Result<PathBuf, String> {
+    let mut dir = env::current_dir().map_err(io_err)?;
+    loop {
+        if dir.join("Cargo.toml").is_file() && dir.join("crates/app").is_dir() {
+            return Ok(dir);
+        }
+        if !dir.pop() {
+            return Err("could not find workspace root (missing crates/app)".into());
+        }
+    }
+}
+
+enum RunePin {
+    Git { url: String, rev: String },
+    Path(PathBuf),
+}
+
+fn read_rune_pin(manifest: &Path) -> Result<RunePin, String> {
+    let text = fs::read_to_string(manifest).map_err(io_err)?;
+    let manifest_dir = manifest.parent().unwrap_or_else(|| Path::new("."));
+    let mut section = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line.to_string();
+            continue;
+        }
+        if section != "[workspace.dependencies]" {
+            continue;
+        }
+        // Match `rune ` / `rune=`, not `rune-kit` or `rune-theme-opencode`.
+        if !(line.starts_with("rune ") || line.starts_with("rune=")) {
+            continue;
+        }
+        if let Some(path) = extract_quoted(line, "path") {
+            let p = PathBuf::from(&path);
+            let resolved = if p.is_absolute() {
+                p
+            } else {
+                manifest_dir.join(p)
+            };
+            return Ok(RunePin::Path(resolved));
+        }
+        let git = extract_quoted(line, "git");
+        let rev = extract_quoted(line, "rev");
+        match (git, rev) {
+            (Some(url), Some(rev)) => return Ok(RunePin::Git { url, rev }),
+            _ => {}
+        }
+    }
+    Err(
+        "expected a single-line `rune = { path = \"...\" }` or `rune = { git = \"https://github.com/...\", rev = \"...\" }` in [workspace.dependencies]"
+            .into(),
+    )
+}
+
+/// Read `key = "value"` / `key="value"` (optional spaces) from an inline TOML table line.
+fn extract_quoted(line: &str, key: &str) -> Option<String> {
+    let bytes = line.as_bytes();
+    let key_b = key.as_bytes();
+    let mut i = 0;
+    while i + key_b.len() <= bytes.len() {
+        if &bytes[i..i + key_b.len()] == key_b {
+            let mut j = i + key_b.len();
+            while j < bytes.len() && bytes[j] == b' ' {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'=' {
+                j += 1;
+                while j < bytes.len() && bytes[j] == b' ' {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'"' {
+                    let start = j + 1;
+                    let end = line[start..].find('"')? + start;
+                    return Some(line[start..end].to_string());
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn cargo_target_dir(root: &Path) -> PathBuf {
+    match env::var_os("CARGO_TARGET_DIR") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => root.join("target"),
+    }
+}
+
+fn ensure_kotlin_host(root: &Path, pin: &RunePin) -> Result<PathBuf, String> {
+    match pin {
+        RunePin::Path(rune_crate) => {
+            let dir = rune_crate.join("android/src/main/java/dev/rune");
+            if !dir.is_dir() {
+                return Err(format!(
+                    "Kotlin host missing at {} (expected under the path-pinned rune crate)",
+                    dir.display()
+                ));
+            }
+            for name in KOTLIN_FILES {
+                if !dir.join(name).is_file() {
+                    return Err(format!("missing {} in {}", name, dir.display()));
+                }
+            }
+            println!("Using Kotlin host from path pin {}", dir.display());
+            Ok(dir)
+        }
+        RunePin::Git { url, rev } => {
+            let identity = [url.as_str(), rev.as_str()].join("\n");
+            let safe = format!("{:x}-{}", fnv1a64(&identity), &rev[..rev.len().min(12)]);
+            let cache = cargo_target_dir(root).join(format!("android-host/{safe}/dev/rune"));
+            let marker = cache.join(".ok");
+            if marker.is_file() {
+                let prev = fs::read_to_string(&marker).unwrap_or_default();
+                if prev == identity {
+                    return Ok(cache);
+                }
+            }
+            fs::create_dir_all(&cache).map_err(io_err)?;
+            println!("Fetching Kotlin host from {url}@{rev}...");
+            for name in KOTLIN_FILES {
+                let rel = format!("crates/rune/android/src/main/java/dev/rune/{name}");
+                let raw = github_raw_url(url, rev, &rel).ok_or_else(|| {
+                    format!(
+                        "cannot fetch Kotlin host from git pin {url}; need an https://github.com/owner/repo URL (or use a path pin)"
+                    )
+                })?;
+                let body = http_get(&raw)?;
+                fs::write(cache.join(name), body).map_err(io_err)?;
+            }
+            fs::write(&marker, identity.as_bytes()).map_err(io_err)?;
+            Ok(cache)
+        }
+    }
+}
+
+fn github_owner_repo(git_url: &str) -> Option<&str> {
+    let stripped = git_url.trim_end_matches('/').trim_end_matches(".git");
+    stripped.strip_prefix("https://github.com/")
+}
+
+fn github_raw_url(git_url: &str, rev: &str, path: &str) -> Option<String> {
+    let rest = github_owner_repo(git_url)?;
+    Some(format!(
+        "https://raw.githubusercontent.com/{rest}/{rev}/{path}"
+    ))
+}
+
+fn fnv1a64(s: &str) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn http_get(url: &str) -> Result<Vec<u8>, String> {
+    // Prefer curl for TLS reliability across hosts.
+    let output = Command::new("curl")
+        .args(["-fsSL", url])
+        .output()
+        .map_err(|err| format!("curl failed: {err}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "curl {url} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(output.stdout)
+}
+
+fn find_ndk(sdk: &Path) -> Result<PathBuf, String> {
+    if let Ok(p) = env::var("ANDROID_NDK_LATEST_HOME").or_else(|_| env::var("ANDROID_NDK_HOME")) {
+        let p = PathBuf::from(p);
+        if p.is_dir() {
+            return Ok(p);
+        }
+    }
+    newest_subdir(&sdk.join("ndk"), "")
+}
+
+fn newest_subdir(dir: &Path, prefix: &str) -> Result<PathBuf, String> {
+    let mut entries = fs::read_dir(dir)
+        .map_err(|_| format!("missing {}", dir.display()))?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .filter(|p| {
+            prefix.is_empty()
+                || p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(prefix))
+        })
+        .collect::<Vec<_>>();
+    entries.sort();
+    entries
+        .pop()
+        .ok_or_else(|| format!("no entries under {}", dir.display()))
+}
+
+fn ndk_prebuilt(ndk: &Path) -> Result<String, String> {
+    let base = ndk.join("toolchains/llvm/prebuilt");
+    let mut names = fs::read_dir(&base)
+        .map_err(|_| format!("missing {}", base.display()))?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect::<Vec<_>>();
+    names.sort();
+    // Prefer host triple matches.
+    #[cfg(target_os = "windows")]
+    let prefer = "windows-x86_64";
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let prefer = "linux-x86_64";
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let prefer = "darwin-arm64";
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    let prefer = "darwin-x86_64";
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    let prefer = "";
+    if !prefer.is_empty() {
+        if names.iter().any(|n| n == prefer) {
+            return Ok(prefer.to_string());
+        }
+    }
+    names
+        .into_iter()
+        .next_back()
+        .ok_or_else(|| format!("no NDK prebuilt under {}", base.display()))
+}
+
+fn newest_clang(ndk_bin: &Path, target: &str) -> Result<PathBuf, String> {
+    let suffix = if cfg!(windows) { "-clang.cmd" } else { "-clang" };
+    let mut matches = fs::read_dir(ndk_bin)
+        .map_err(io_err)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(target) && n.ends_with(suffix))
+        })
+        .collect::<Vec<_>>();
+    matches.sort();
+    matches
+        .pop()
+        .ok_or_else(|| format!("NDK clang for {target} not found in {}", ndk_bin.display()))
+}
+
+fn resolve_kotlinc() -> Result<PathBuf, String> {
+    if let Ok(path) = env::var("RUNE_KOTLINC") {
+        let path = PathBuf::from(path.trim());
+        if path.is_file() {
+            return Ok(path);
+        }
+        return Err(format!("RUNE_KOTLINC is set but not a file: {}", path.display()));
+    }
+    for name in ["kotlinc.bat", "kotlinc", "kotlinc.cmd"] {
+        if let Some(path) = which(name) {
+            return Ok(path);
+        }
+    }
+    if let Some(base) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        for rel in [
+            "kotlin/kotlinc/bin/kotlinc.bat",
+            "Kotlin/kotlinc/bin/kotlinc.bat",
+            "kotlin/kotlinc/bin/kotlinc",
+        ] {
+            let candidate = base.join(rel);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
+    Err(
+        "kotlinc not found. Install the Kotlin compiler, put it on PATH, or set RUNE_KOTLINC.".into(),
+    )
+}
+
+fn kotlin_stdlib() -> Option<PathBuf> {
+    let kotlinc = resolve_kotlinc().ok()?;
+    let home = kotlinc.parent()?.parent()?;
+    for rel in ["lib/kotlin-stdlib.jar", "libexec/lib/kotlin-stdlib.jar"] {
+        let p = home.join(rel);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Windows `CreateProcess` does not run `kotlinc.bat` when the program name is `kotlinc`.
+fn script_or_program(name: &str) -> Result<Command, String> {
+    let path = which(name).ok_or_else(|| format!("{name} not on PATH"))?;
+    Ok(command_path(&path))
+}
+
+fn command_path(path: &Path) -> Command {
+    let path = windows_runnable(path);
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if cfg!(windows) && (ext.eq_ignore_ascii_case("bat") || ext.eq_ignore_ascii_case("cmd")) {
+        let mut cmd = Command::new("cmd");
+        cmd.arg("/D").arg("/C").arg(&path);
+        cmd
+    } else {
+        Command::new(path)
+    }
+}
+
+/// `where kotlinc` returns the extensionless Unix script first. Prefer the sibling `.bat`/`.cmd`.
+fn windows_runnable(path: &Path) -> PathBuf {
+    #[cfg(not(windows))]
+    {
+        return path.to_path_buf();
+    }
+    #[cfg(windows)]
+    {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if ext.eq_ignore_ascii_case("exe")
+            || ext.eq_ignore_ascii_case("bat")
+            || ext.eq_ignore_ascii_case("cmd")
+            || ext.eq_ignore_ascii_case("com")
+        {
+            return path.to_path_buf();
+        }
+        let stem = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if let Some(parent) = path.parent() {
+            for candidate in [format!("{stem}.bat"), format!("{stem}.cmd")] {
+                let sibling = parent.join(candidate);
+                if sibling.is_file() {
+                    return sibling;
+                }
+            }
+        }
+        path.to_path_buf()
+    }
+}
+
+fn which(bin: &str) -> Option<PathBuf> {
+    let output = Command::new(if cfg!(windows) { "where" } else { "which" })
+        .arg(bin)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let line = String::from_utf8_lossy(&output.stdout);
+    let path = line.lines().next()?.trim();
+    if path.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(path))
+    }
+}
+
+fn zip_add(apk: &Path, cwd: &Path, members: &[PathBuf]) -> Result<(), String> {
+    // Prefer system zip; fall back to PowerShell Compress-Archive is lossy for APK.
+    // Use jar from the JDK if zip is missing.
+    if which("zip").is_some() {
+        let mut cmd = script_or_program("zip")?;
+        cmd.arg("-q").arg("-r").arg(apk).current_dir(cwd);
+        for m in members {
+            cmd.arg(m);
+        }
+        return run_cmd(&mut cmd);
+    }
+    if which("jar").is_some() {
+        let mut cmd = script_or_program("jar")?;
+        cmd.arg("uf").arg(apk).current_dir(cwd);
+        for m in members {
+            cmd.arg(m);
+        }
+        return run_cmd(&mut cmd);
+    }
+    Err("need `zip` or `jar` on PATH to pack the APK".into())
+}
+
+fn run_cmd(cmd: &mut Command) -> Result<(), String> {
+    let status = cmd.status().map_err(|err| format!("failed to spawn {:?}: {err}", cmd))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("command failed with status {status}: {:?}", cmd))
+    }
+}
+
+fn io_err(err: std::io::Error) -> String {
+    err.to_string()
+}

@@ -1,0 +1,64 @@
+# AGENTS.md
+
+## Commands
+
+- `bun install` — JS workspace deps
+- `rune check --pins-only` — identical Rune URL + rev
+- `rune check` — pins + `cargo check`
+- `rune dev` — desktop hot reload / watch-and-restart
+- `bun run --filter @botbox/protocol test`
+- `bun run --filter @botbox/worker test`
+- `bun run --filter @botbox/runner test`
+- `bun run --filter @botbox/worker dev` — wrangler local
+- `bun run --filter @botbox/runner dev` — self-host daemon
+- `bun run --filter @botbox/web dev` — pairing UI
+- `bun run --filter @botbox/cli start -- health`
+- `cargo test -p app` — headless shell + protocol fixture tests
+- `cargo xtask android --abi arm64-v8a` — build APK (no adb)
+
+## Layout
+
+- `crates/app` — shared UI (`view.rs` is hot-patchable) + Rust protocol mirror
+- `crates/desktop` — thin native binary
+- `mobile/android` — AndroidManifest.xml + adaptive icon `res/`
+- `packages/protocol` — OpenAI-compatible presets + BotBox events
+- `packages/worker` — Cloudflare Worker (D1, SessionHub DO, SSE)
+- `packages/runner` — outbound WS daemon, local gateway, approval queue
+- `apps/web` — pairing + health only
+- `apps/cli` — `botbox` CLI
+- `apps/desktop` / `apps/mobile` — Bun wrappers for rune / xtask
+- `xtask` — cross-platform APK packager
+- `.agents/skills` — project agent skills
+
+## Conventions
+
+- Keep `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry on one URL + rev.
+- Prefer `rune_theme_opencode::kit` semantic colors (`k.c.*`) over raw hex.
+- Pad with `Cx::safe_area()` and `bottom.max(cx.keyboard_inset())`.
+- Springs use bounce `0.0`.
+- Provider secrets are names only (`OPENAI_API_KEY`, …); never put values on argv or in git.
+- Cloud keys stay on the worker; local keys stay on the runner.
+
+## Gotchas
+
+- Do not run `bunx create-turbo .` in this repo; Bun workspaces were added by hand beside the Cargo workspace.
+- Do not vendor Rune Kotlin sources; xtask loads them from the workspace Rune pin. Keep `KOTLIN_FILES` in `xtask/src/main.rs` in sync with `crates/rune/android/.../dev/rune/*.kt` at the pinned rev.
+- Do not run `adb install` / `am start` from agents; print the commands instead.
+- Prefer shared `CARGO_TARGET_DIR`; avoid `[build] target-dir` in `.cargo/config.toml`. When another project holds that lock, set `CARGO_TARGET_DIR` to `D:\repos\bot-box\target` for local builds.
+- Android sources live under `mobile/android`, not `apps/mobile`.
+- `packageManager` is `bun@1.5.0`; `bun-types` tracks the matching canary until a stable 1.5.0 types package ships.
+- This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).
+
+## Current work
+
+- See [Roadmap.md](Roadmap.md). Active plan: provider-neutral hybrid Worker + Runner cut.
+
+## Learned preferences
+
+- Dark mode default via `rune_theme_opencode::kit(cx.system_dark())`.
+- First cut is hybrid (Worker streaming + Runner) with `apps/web` as pairing only.
+
+## Learned workspace facts
+
+- `create-rune-app` scaffolded desktop+android with rev `10309b04e326…`.
+- Turborepo Basic example is wrong for this product; use hand-rolled `apps/*` + `packages/*`.

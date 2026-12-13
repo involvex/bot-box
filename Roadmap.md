@@ -1,0 +1,22 @@
+# Roadmap
+
+## Now
+
+- [ ] File byte transfer (not only metadata)
+- [ ] OpenCode as full workspace agent (beyond local OpenAI gateway)
+- [ ] Wire Rune client to live `/v1/chat/stream` (SSE)
+
+## Later
+
+- [ ] Additional ACP/CLI adapters only when the compatible path is insufficient
+- [ ] Embedded browser / richer desktop chrome
+- [ ] Marketplace / team tunnels (OpenBot-parity extras)
+
+## Done
+
+- [x] Skeleton: `create-rune-app` in-place + Bun workspaces + `turbo.json` + pin check
+- [x] Protocol: OpenAI-compatible presets, event schema, fixtures, Rust mirror test
+- [x] Hybrid path: Worker (D1, SessionHub, SSE, cloud route) + Runner (outbound WS, local base URL, approval queue)
+- [x] Rune shell: provider picker, stream, queue drawer, runner badge + `cargo test -p app`
+- [x] Edges: `apps/web` pairing/health, `apps/cli`, Android manifest check, `cargo xtask android --abi arm64-v8a` (build only)
+- [x] Pin `packageManager` to Bun 1.5.0 (+ matching `bun-types` canary)

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js:
+    name: Bun tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Protocol, worker, runner tests
+        run: |
+          bun run --filter @botbox/protocol test
+          bun run --filter @botbox/worker test
+          bun run --filter @botbox/runner test
+
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Rune pins share one URL and rev
+        run: |
+          python3 - <<'PY'
+          import re
+          text = open("Cargo.toml", encoding="utf-8").read()
+          revs = set(re.findall(r'rev = "([0-9a-f]+)"', text))
+          urls = set(re.findall(r'git = "(https://github.com/anomalyco/rune)"', text))
+          if len(revs) != 1 or len(urls) != 1:
+              raise SystemExit(f"pin mismatch revs={revs} urls={urls}")
+          print("pins ok", next(iter(urls)), next(iter(revs))[:12])
+          PY
+      - name: Test app
+        run: cargo test -p app

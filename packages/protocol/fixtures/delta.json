@@ -1,0 +1,6 @@
+{
+  "type": "delta",
+  "sessionId": "ses_demo",
+  "agentId": "agent_1",
+  "text": "Hello"
+}

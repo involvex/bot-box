@@ -1,0 +1,23 @@
+{
+  "name": "@botbox/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "bun test",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "build": "wrangler deploy --dry-run --outdir=dist"
+  },
+  "dependencies": {
+    "@botbox/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@botbox/typescript-config": "workspace:*",
+    "@cloudflare/workers-types": "^4.20250525.0",
+    "bun-types": "1.5.0-canary.20261212T140904",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.19.1"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@botbox/mobile",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "cd ../.. && cargo xtask android --abi arm64-v8a",
+    "build:x86": "cd ../.. && cargo xtask android --abi x86_64"
+  }
+}

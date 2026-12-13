@@ -1,0 +1,6 @@
+{
+  "type": "runner_status",
+  "runnerId": "runner_1",
+  "status": "connected",
+  "detail": "ready"
+}

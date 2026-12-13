@@ -1,0 +1,9 @@
+{
+  "type": "file_meta",
+  "fileId": "file_1",
+  "agentId": "agent_1",
+  "name": "notes.md",
+  "size": 128,
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "owner": "agent_1"
+}

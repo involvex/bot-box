@@ -1,0 +1,8 @@
+{
+  "type": "tool_call",
+  "sessionId": "ses_demo",
+  "agentId": "agent_1",
+  "callId": "call_1",
+  "name": "list_files",
+  "argumentsJson": "{\"path\":\".\"}"
+}

@@ -1,0 +1,13 @@
+/target
+node_modules
+/.turbo
+/dist
+.botbox-workspaces
+.env
+.env.local
+.wrangler
+/.idea
+*.iml
+.DS_Store
+*.apk
+*-teams-app.zip

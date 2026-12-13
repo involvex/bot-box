@@ -1,0 +1,20 @@
+{
+  "name": "@botbox/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run ./src/server.ts",
+    "start": "bun run ./src/server.ts",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "build": "bun build ./src/server.ts --outdir ./dist --target bun"
+  },
+  "dependencies": {
+    "@botbox/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@botbox/typescript-config": "workspace:*",
+    "bun-types": "1.5.0-canary.20261212T140904",
+    "typescript": "^5.8.3"
+  }
+}

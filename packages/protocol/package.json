@@ -1,0 +1,21 @@
+{
+  "name": "@botbox/protocol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./presets": "./src/presets.ts",
+    "./events": "./src/events.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "build": "bun build ./src/index.ts --outdir ./dist --target bun"
+  },
+  "devDependencies": {
+    "@botbox/typescript-config": "workspace:*",
+    "bun-types": "1.5.0-canary.20261212T140904",
+    "typescript": "^5.8.3"
+  }
+}

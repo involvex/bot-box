@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/app",
+    "crates/desktop",
+    "xtask",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "10309b04e326adbe4fec15f0d85dd752d7b58913" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "10309b04e326adbe4fec15f0d85dd752d7b58913" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "10309b04e326adbe4fec15f0d85dd752d7b58913" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
+# Match Rune root [patch.crates-io] for this rev. Vendor accesskit crates are
+# renamed to rune-accesskit-* and cannot be patched under the crates.io names.
+[patch.crates-io]
+naga = { git = "https://github.com/anomalyco/rune", rev = "10309b04e326adbe4fec15f0d85dd752d7b58913" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "10309b04e326adbe4fec15f0d85dd752d7b58913" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "10309b04e326adbe4fec15f0d85dd752d7b58913" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "10309b04e326adbe4fec15f0d85dd752d7b58913" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "10309b04e326adbe4fec15f0d85dd752d7b58913" }
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[profile.rune-hot.package.png]
+opt-level = 3
+
+[profile.rune-hot.package.fdeflate]
+opt-level = 3

@@ -1,0 +1,102 @@
+# Bot-Box
+
+**Kurzfassung:** Provider-neutrale Cross-Platform-Alternative zu OpenBot und Grok Bot auf **Rune UI** (Desktop + Android), mit **Bun/TypeScript** für Cloudflare Worker (SSE/WebSocket, D1, Durable Objects) und optionalem **Self-Host-Runner**. Ein OpenAI-kompatibler Treiber bedient OpenAI, Kilo Gateway, Gemini, xAI und freie Base-URLs. OpenCode hängt als lokales Gateway oder Workspace-Agent am Runner. Grok/xAI ist nur ein Preset.
+
+---
+
+## Architektur
+
+```text
+Rune Client (crates/app)
+  ↔ SSE/WS
+Cloudflare Worker (packages/worker)
+  ├── D1 (agents, providers, workspaces, tasks, messages, file meta, pairing)
+  ├── SessionHub DO (live stream, client subscribers, runner socket)
+  ├── cloud route → OpenAI-compatible API (OpenAI / Kilo / Gemini / xAI / custom)
+  └── runner route → outbound WS → Self-Host Runner
+        └── local OpenAI-compatible base URL (OpenCode serve / local gateway)
+```
+
+| Schicht | Stack | Aufgabe |
+| --- | --- | --- |
+| Native UI | Rust, `rune`, `rune-kit`, `rune_theme_opencode` | Agents, Provider-Wahl, Stream, Queue, Runner-Badge |
+| Build & Dev | `rune-cli`, `cargo xtask android`, Bun + Turbo | Hot-patch Views, Pin-Checks, APKs, JS-Pakete |
+| Edge Backend | Bun, Cloudflare Workers, D1, Durable Objects | Streaming, Sync, Auth/Pairing, cloud Provider-Proxy |
+| Self-Host Node | Bun Daemon | Lokale Execution, OpenCode/Gateway, Workspace, Approval-Queue |
+
+### Routing pro Agent
+
+- `cloud` — Worker ruft die konfigurierte Base-URL mit serverseitigem Secret.
+- `runner` — Worker schickt denselben normalisierten Request an den verbundenen Runner. Lokale Keys bleiben am Runner.
+
+### Provider-Modell
+
+Ein Treiber `openai-compatible` (Chat Completions + SSE). Presets unterscheiden sich nur durch `baseUrl`, Modell-ID und Secret-Namen:
+
+| Preset | Base URL (Referenz) | Secret-Name |
+| --- | --- | --- |
+| OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| Kilo Gateway | `https://ai-gateway.kilo.ai/api/v1` | `KILO_API_KEY` |
+| Gemini | Google OpenAI-compatible endpoint (bei Implementierung gegen aktuelle Doku) | `GEMINI_API_KEY` |
+| xAI | `https://api.x.ai/v1` | `XAI_API_KEY` |
+| Custom | freie Base-URL | konfigurierbar |
+
+OpenCode ist kein eigener Chat-Dialekt: Runner spricht lokales OpenAI-kompatibles Gateway an; später Workspace-Agent.
+
+---
+
+## Repo-Layout
+
+```text
+Cargo.toml  rune.toml  package.json  turbo.json
+apps/desktop/     # Scripts → rune (cwd = Repo-Root)
+apps/mobile/      # Scripts → cargo xtask android
+apps/web/         # Pairing + Health only
+apps/cli/         # pair, providers, runner status
+packages/protocol/
+packages/worker/
+packages/runner/
+packages/typescript-config/
+crates/app/       # cdylib + rlib, view.rs, android_main
+crates/desktop/   # thin rune::run
+mobile/android/   # Manifest + icons (Rune path, not under apps/mobile)
+xtask/
+```
+
+**Turborepo:** Nicht `bunx create-turbo . -m bun` in dieses Repo. Rune zuerst (`create-rune-app --force --no-git`), dann Bun-Workspaces und `turbo.json` von Hand. Bun sieht `crates/` nicht.
+
+---
+
+## Rune-UI-Regeln
+
+- Views in `crates/app/src/view.rs`: `col` / `row` / `el` / `text`, `rune_kit::root`
+- `rune_theme_opencode::kit(cx.system_dark())`, nur `k.c.*`
+- Springs: Bounce `0.0`
+- `Cx::safe_area()` und `bottom.max(cx.keyboard_inset())`
+- Pins: eine Git-URL + eine `rev` für `rune`, `rune-kit`, `rune-theme-opencode`, `[patch.crates-io]` → `rune check --pins-only`
+- Android: `Theme.DeviceDefault.NoActionBar`, `adjustNothing`, `dev.rune.RuneActivity` (`singleTask`), `dev.rune.lib_name`, `RuneClipboardProvider`
+- Nie `adb install` / `am start` aus Agenten ausführen
+
+---
+
+## Protokoll (packages/protocol)
+
+Normalisierte Events (JSON Schema + TypeScript + Rust-Fixtures):
+
+`delta`, `tool_call`, `done`, `error`, `queue_status`, `agent_msg`, `file_meta`, `workspace`, `runner_status`
+
+---
+
+## Verifikation (nach jedem Schritt)
+
+```sh
+rune check --pins-only
+rune check
+rune dev
+bun run --filter @botbox/worker dev
+bun test
+cargo test -p app
+cargo xtask android --abi arm64-v8a   # nur bauen; Install-Zeile ausgeben
+```
+
+Siehe [Roadmap.md](Roadmap.md) für die Phasenreihenfolge.

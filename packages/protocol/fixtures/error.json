@@ -1,0 +1,7 @@
+{
+  "type": "error",
+  "sessionId": "ses_demo",
+  "agentId": "agent_1",
+  "code": "provider_error",
+  "message": "upstream failed"
+}
