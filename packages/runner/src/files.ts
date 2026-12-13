@@ -14,6 +14,9 @@ import {
 /** Max bytes returned by file_read RPC for shell preview. */
 export const FILE_PREVIEW_MAX_BYTES = 64 * 1024;
 
+/** Sync file_write RPC cap (WS frame budget). Larger uploads use POST /v1/files chunks. */
+export const FILE_WRITE_RPC_MAX_BYTES = 512 * 1024;
+
 export type WorkspaceEntry = {
   name: string;
   size: number;
@@ -30,6 +33,7 @@ export type RunnerFileMessage = {
   owner?: string;
   index?: number;
   dataBase64?: string;
+  text?: string;
   last?: boolean;
 };
 
@@ -247,9 +251,30 @@ export function publicFileError(err: unknown): string {
 export type FileRpcResult =
   | { ok: true; items: WorkspaceEntry[] }
   | { ok: true; name: string; size: number; text: string; truncated: boolean }
+  | { ok: true; name: string; size: number }
   | { ok: false; error: string };
 
-/** Sync list/read for SessionHub RPC (not broadcast as BotBox events). */
+function decodeWriteBytes(msg: RunnerFileMessage): Uint8Array {
+  const hasText = typeof msg.text === "string";
+  const hasB64 = typeof msg.dataBase64 === "string";
+  if (hasText === hasB64) {
+    throw new Error("invalid chunk");
+  }
+  if (hasText) {
+    return new TextEncoder().encode(msg.text);
+  }
+  const raw = msg.dataBase64 ?? "";
+  try {
+    const bin = atob(raw);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  } catch {
+    throw new Error("invalid base64");
+  }
+}
+
+/** Sync list/read/write for SessionHub RPC (not broadcast as BotBox events). */
 export function handleFileRpc(root: string, msg: RunnerFileMessage): FileRpcResult | null {
   if (msg.kind === "file_list") {
     try {
@@ -267,6 +292,18 @@ export function handleFileRpc(root: string, msg: RunnerFileMessage): FileRpcResu
       const name = assertWorkspaceRelative(msg.name ?? "");
       const preview = readWorkspacePreview(root, agentId, name);
       return { ok: true, ...preview };
+    } catch (err) {
+      return { ok: false, error: publicFileError(err) };
+    }
+  }
+  if (msg.kind === "file_write") {
+    try {
+      const agentId = assertAgentId(msg.agentId ?? "");
+      const name = assertWorkspaceRelative(msg.name ?? "");
+      const bytes = decodeWriteBytes(msg);
+      if (bytes.length > FILE_WRITE_RPC_MAX_BYTES) throw new Error("file too large");
+      writeWorkspaceBytes(root, agentId, name, bytes);
+      return { ok: true, name, size: bytes.length };
     } catch (err) {
       return { ok: false, error: publicFileError(err) };
     }

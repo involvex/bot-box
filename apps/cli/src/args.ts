@@ -16,7 +16,7 @@ export type ParsedArgs = {
 };
 
 const GLOBAL_BOOL = new Set(["json", "help", "h"]);
-const OPTION_BOOL = new Set(["json", "help", "h"]);
+const OPTION_BOOL = new Set(["json", "help", "h", "sync", "workspace"]);
 
 export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): ParsedArgs {
   const flags: GlobalFlags = {

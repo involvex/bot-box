@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Local hybrid smoke: start worker + runner, assert /v1/health and a connected
- * runner on the default team, then tear down.
+ * Local hybrid smoke: start worker + runner, assert /v1/health, a connected
+ * runner on the default team, and workspace file put/list/read, then tear down.
  *
  * Env:
  *   BOTBOX_SMOKE_PORT — worker port (default 18787, avoids colliding with 8787)
@@ -102,11 +102,18 @@ async function waitUntil(label: string, fn: () => Promise<boolean>, deadline: nu
   fail(`timed out waiting for ${label}`);
 }
 
-async function fetchJson<T>(path: string): Promise<{ status: number; body: T }> {
-  const res = await fetch(`${WORKER_URL}${path}`);
+async function fetchJson<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<{ status: number; body: T }> {
+  const res = await fetch(`${WORKER_URL}${path}`, init);
   const body = (await res.json()) as T;
   return { status: res.status, body };
 }
+
+const AGENT_ID = "agent_1";
+const SMOKE_FILE = "smoke-upload.txt";
+const SMOKE_TEXT = "hybrid-smoke workspace put";
 
 async function main() {
   const deadline = Date.now() + TIMEOUT_MS;
@@ -174,8 +181,56 @@ async function main() {
   }>(`/v1/teams/${encodeURIComponent(TEAM_ID)}`);
 
   log(
-    `ok — health + runner connected (runnerId=${team.runnerId ?? "?"}, status=${team.runnerStatus})`,
+    `runner connected (runnerId=${team.runnerId ?? "?"}, status=${team.runnerStatus})`,
   );
+
+  const put = await fetchJson<{
+    ok?: boolean;
+    name?: string;
+    size?: number;
+    error?: string;
+  }>("/v1/workspace/files", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      agentId: AGENT_ID,
+      name: SMOKE_FILE,
+      text: SMOKE_TEXT,
+      teamId: TEAM_ID,
+    }),
+  });
+  if (put.status !== 201 || put.body.ok !== true || put.body.name !== SMOKE_FILE) {
+    fail(`workspace put failed: HTTP ${put.status} ${JSON.stringify(put.body)}`);
+  }
+  log(`put ${SMOKE_FILE} (${put.body.size ?? "?"} B)`);
+
+  const list = await fetchJson<{
+    items?: Array<{ name?: string; kind?: string }>;
+    error?: string;
+  }>(
+    `/v1/workspace/files?agentId=${encodeURIComponent(AGENT_ID)}&teamId=${encodeURIComponent(TEAM_ID)}`,
+  );
+  if (list.status !== 200 || !Array.isArray(list.body.items)) {
+    fail(`workspace list failed: HTTP ${list.status} ${JSON.stringify(list.body)}`);
+  }
+  if (!list.body.items.some((item) => item.name === SMOKE_FILE && item.kind !== "dir")) {
+    fail(`workspace list missing ${SMOKE_FILE}: ${JSON.stringify(list.body.items)}`);
+  }
+  log(`list ok (${list.body.items.length} entries)`);
+
+  const content = await fetchJson<{
+    text?: string;
+    name?: string;
+    error?: string;
+  }>(
+    `/v1/workspace/files/content?agentId=${encodeURIComponent(AGENT_ID)}&name=${encodeURIComponent(SMOKE_FILE)}&teamId=${encodeURIComponent(TEAM_ID)}`,
+  );
+  if (content.status !== 200 || content.body.text !== SMOKE_TEXT) {
+    fail(`workspace read failed: HTTP ${content.status} ${JSON.stringify(content.body)}`);
+  }
+  log(`read ok (${content.body.name ?? SMOKE_FILE})`);
+
+  log("ok — health + runner + workspace put/list/read");
   cleanup();
   process.exit(0);
 }

@@ -208,7 +208,7 @@ Someone who just cloned Bot-Box and wants a one-command proof that the worker an
 
 ### Announcement
 
-`bun run smoke` boots a local wrangler worker and a runner, checks `/v1/health`, waits until the default team reports `runnerStatus: connected`, then tears everything down. Default port is `18787` so it does not collide with a worker already on `8787`.
+`bun run smoke` boots a local wrangler worker and a runner, checks `/v1/health`, waits until the default team reports `runnerStatus: connected`, puts a small text file through workspace RPC, lists and reads it back, then tears everything down. Default port is `18787` so it does not collide with a worker already on `8787`.
 
 Repo: https://github.com/involvex/bot-box
 
@@ -221,5 +221,17 @@ Someone running a local Bot-Box runner who wants to browse agent workspace files
 ### Announcement
 
 The shell has a Files tab. It lists the selected agent’s runner workspace (flat folders via `prefix`), lets you open directories, and Pull loads a UTF-8 preview (up to 64 KiB) over the worker’s workspace RPC. Same APIs power `botbox files list --agent …` and `botbox files cat`. Bytes still live only on the runner.
+
+Repo: https://github.com/involvex/bot-box
+
+## Files upload + smoke
+
+### Audience
+
+Someone who needs to drop a small text file into a runner workspace from the shell or CLI and prove the hybrid path round-trips.
+
+### Announcement
+
+The Files tab can Put a UTF-8 text file into the current folder (sync `POST /v1/workspace/files`, ≤512 KiB). The same RPC powers `botbox files put --agent … --name … --data …` (and `--sync` / `--file`). Larger transfers still use chunked `POST /v1/files`. `bun run smoke` now covers put → list → read after the runner connects.
 
 Repo: https://github.com/involvex/bot-box

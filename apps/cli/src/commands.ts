@@ -21,7 +21,7 @@ Commands:
   pair-complete <code>
   runner-status
   teams list|create|get <id>|rotate <id>
-  files list [--agent ID] [--prefix PATH]|cat|put|pull
+  files list [--agent ID] [--prefix PATH]|cat|put [--data|--file] [--sync]|pull
   market list|get <id>|install <id>|submit|submissions|approve <id>|reject <id>
   queue create|approve <taskId>|reject <taskId>
   chat --agent <id> --provider <profileId> --message <text>
@@ -233,9 +233,28 @@ async function filesCommand(
       const agentId = requireOpt(options, "agent", "agent");
       const name = requireOpt(options, "name", "name");
       const filePath = optString(options, "file");
+      const data = optString(options, "data");
+      const sync = options.sync === true || options.workspace === true; // --sync / --workspace (bool)
+      // Text --data (no --file) and --sync/--workspace use sync workspace RPC (≤512 KiB).
+      if (sync || (data != null && !filePath)) {
+        let payload: Record<string, unknown>;
+        if (filePath) {
+          payload = {
+            agentId,
+            name,
+            dataBase64: Buffer.from(readFileSync(filePath)).toString("base64"),
+            ...teamBody,
+          };
+        } else {
+          payload = { agentId, name, text: data ?? "", ...teamBody };
+        }
+        const { data: body } = await api(client, "POST", "/v1/workspace/files", payload);
+        print(flags, printer, body);
+        return 0;
+      }
       const bytes = filePath
         ? new Uint8Array(readFileSync(filePath))
-        : new TextEncoder().encode(optString(options, "data") ?? "");
+        : new TextEncoder().encode(data ?? "");
       const transfer = await encodeFileTransfer({
         fileId: optString(options, "file-id") ?? `file_${crypto.randomUUID().slice(0, 8)}`,
         agentId,
@@ -243,14 +262,14 @@ async function filesCommand(
         owner: agentId,
         bytes,
       });
-      const { data } = await api(client, "POST", "/v1/files", {
+      const { data: body } = await api(client, "POST", "/v1/files", {
         fileId: transfer.meta.fileId,
         agentId,
         name,
         chunks: transfer.chunks,
         ...teamBody,
       });
-      print(flags, printer, data);
+      print(flags, printer, body);
       return 0;
     }
     case "pull": {
@@ -264,7 +283,7 @@ async function filesCommand(
       return 0;
     }
     default:
-      printer.err("usage: botbox files list|cat|put|pull");
+      printer.err("usage: botbox files list|cat|put|pull  (put --data/--file; --sync for workspace RPC)");
       return 2;
   }
 }

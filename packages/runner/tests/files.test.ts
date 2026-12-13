@@ -120,6 +120,28 @@ describe("workspace files", () => {
         ok: false,
         error: "invalid file name",
       });
+      expect(
+        handleFileRpc(root, {
+          kind: "file_write",
+          agentId: "agent_1",
+          name: "smoke.txt",
+          text: "uploaded",
+        }),
+      ).toEqual({ ok: true, name: "smoke.txt", size: 8 });
+      expect(
+        handleFileRpc(root, { kind: "file_read", agentId: "agent_1", name: "smoke.txt" }),
+      ).toMatchObject({ ok: true, text: "uploaded" });
+      expect(
+        handleFileRpc(root, {
+          kind: "file_write",
+          agentId: "agent_1",
+          name: "bin.dat",
+          dataBase64: Buffer.from([1, 2, 3]).toString("base64"),
+        }),
+      ).toEqual({ ok: true, name: "bin.dat", size: 3 });
+      expect(
+        handleFileRpc(root, { kind: "file_write", agentId: "agent_1", name: "x.txt" }),
+      ).toEqual({ ok: false, error: "invalid chunk" });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
