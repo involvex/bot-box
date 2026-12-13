@@ -1,7 +1,9 @@
 //! Pair tab: embed apps/web pairing UI on Windows via NativeView + wry.
+//! Other platforms (and Windows without a backed host) open the pairing URL
+//! in the system browser via `Tx::open_url`.
 
-use rune::{El, TextStyle, col, el, text};
-use rune_kit::Kit;
+use rune::{El, TextStyle, Tx, col, el, row, text};
+use rune_kit::{Button, Kit};
 
 use crate::State;
 
@@ -101,6 +103,24 @@ pub fn poll(state: &mut State) -> bool {
     }
 }
 
+/// Open the pairing UI in the system browser (macOS/Linux/Android, or Windows fallback).
+pub fn open_in_browser(state: &mut State, tx: &mut Tx) {
+    let url = state.pairing_url.clone();
+    match tx.open_url_then(&url, |s: &mut State, result, _| {
+        s.pairing_status = match result {
+            Ok(()) => format!("Opened {} in the system browser", s.pairing_url),
+            Err(err) => format!("Could not open browser: {err}"),
+        };
+    }) {
+        Ok(()) => {
+            state.pairing_status = format!("Opening {url}…");
+        }
+        Err(err) => {
+            state.pairing_status = format!("Could not open browser: {err}");
+        }
+    }
+}
+
 pub fn pair_pane(k: &Kit, s: &State) -> El {
     let mut pane = col()
         .key("pair")
@@ -109,8 +129,19 @@ pub fn pair_pane(k: &Kit, s: &State) -> El {
         .min_h(0.0)
         .padding(12.0)
         .gap(8.0)
-        .fill(k.c.bg_base)
-        .child(text("Pair").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(text("Pair").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(
+                    Button::new("Open in browser")
+                        .on_press(|s: &mut State, tx: &mut Tx| open_in_browser(s, tx))
+                        .build(k)
+                        .key("pair-open"),
+                ),
+        )
         .child(
             text(format!(
                 "Pairing UI · {} · worker {}",
@@ -154,21 +185,50 @@ pub fn pair_pane(k: &Kit, s: &State) -> El {
 }
 
 fn fallback_copy(k: &Kit, s: &State) -> El {
+    let loopback_hint = pairing_url_looks_loopback(&s.pairing_url);
+
     col()
         .key("pair-fallback")
         .w_full()
-        .gap(6.0)
+        .gap(8.0)
         .child(
-            text("Embedded pairing browser is Windows-only in this cut.")
+            text(fallback_headline())
                 .font(FONT_UI)
                 .color(k.c.text_base),
         )
         .child(
             text(format!(
-                "Open {} in a browser while the worker is at {}.",
+                "Start the pairing UI with `bun run --filter @botbox/web dev`, then open {} (worker {}).",
                 s.pairing_url, s.worker_url
             ))
             .font(FONT_UI)
             .color(k.c.text_muted),
         )
+        .child(if loopback_hint {
+            text(
+                "On a physical Android device, 127.0.0.1 is the phone — use adb reverse tcp:8788 tcp:8788, or set BOTBOX_PAIRING_URL to your LAN host.",
+            )
+            .font(FONT_UI)
+            .color(k.c.text_muted)
+        } else {
+            el().key("pair-loopback-skip").h(0.0)
+        })
+}
+
+fn fallback_headline() -> &'static str {
+    #[cfg(windows)]
+    {
+        "Embedded pairing browser is unavailable — open the pairing UI in a system browser."
+    }
+    #[cfg(not(windows))]
+    {
+        "This platform opens the pairing UI in the system browser (Windows embeds it)."
+    }
+}
+
+fn pairing_url_looks_loopback(url: &str) -> bool {
+    let Ok(parsed) = crate::stream::parse_worker_url(url) else {
+        return false;
+    };
+    parsed.host == "127.0.0.1" || parsed.host == "localhost" || parsed.host == "::1"
 }

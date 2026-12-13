@@ -50,6 +50,7 @@
 - Do not vendor Rune Kotlin sources; xtask loads them from the workspace Rune pin. Keep `KOTLIN_FILES` in `xtask/src/main.rs` in sync with `crates/rune/android/.../dev/rune/*.kt` at the pinned rev.
 - Do not run `adb install` / `am start` from agents; print the commands instead.
 - Prefer shared `CARGO_TARGET_DIR`; avoid `[build] target-dir` in `.cargo/config.toml`. When another project holds that lock, set `CARGO_TARGET_DIR` to a dedicated path (e.g. `F:\repos\cargo-target`). After moving it, use `bun run build:force` once if turbo still skips.
+- Desktop `sccache` “connection closed” / `Failed to read response header` (Windows 10054) is a flaky local wrapper, not app code. Restart with `sccache --stop-server` then `sccache --start-server`, or build once with `$env:RUSTC_WRAPPER=$null` / `set RUSTC_WRAPPER=`. Android R8 “Unexpected error during rewriting of Kotlin metadata” lines from the Rune Kotlin host are warnings; the APK still packages when xtask prints `Built APK`.
 - Turbo 2 defaults to strict env: `ANDROID_HOME` / `ANDROID_SDK_ROOT` (and related) must stay in `turbo.json` `globalPassThroughEnv` or `turbo run build` drops them before xtask. `CARGO_TARGET_DIR` is in `globalEnv` so path changes bust the cache.
 - xtask signs APKs with `%USERPROFILE%\.android\debug.keystore` (not under the wiped ABI out dir). First install after older throwaway certs: `adb uninstall dev.botbox.app` then `adb install -r`.
 - Android sources live under `mobile/android`, not `apps/mobile`.
@@ -58,7 +59,7 @@
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.
 - OpenCode on the runner uses `/api/session` plus `/api/event` in the agent directory. `OPENCODE_SERVER_PASSWORD` stays on the runner (HTTP Basic user `opencode`). Other local gateways stay on chat completions.
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. Only loopback and private LAN hosts are allowed.
-- Pair tab loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, same loopback/LAN allowlist) — the `apps/web` pairing UI. Windows hosts it via `El::native_view` + wry WebView2; other platforms show a fallback with the URL.
+- Pair tab loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, same loopback/LAN allowlist) — the `apps/web` pairing UI. Windows hosts it via `El::native_view` + wry WebView2; every platform also has **Open in browser** (`Tx::open_url`). macOS/Linux/Android use that path as the primary Pair UX. On a physical Android device, `127.0.0.1` is the phone — `adb reverse tcp:8788 tcp:8788` or a LAN `BOTBOX_PAIRING_URL`.
 - Provider drivers: `openai-compatible`, `opencode-workspace`, `cli-process` (`BOTBOX_CLI_PROVIDER`; JSON stdin → text stdout), `acp` (`BOTBOX_ACP_PROVIDER`; stdio ACP JSON-RPC).
 - Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin exposes `NativeView` / `El::native_view` (Windows Pair tab uses it).
 - Marketplace: `GET/POST /v1/marketplace/listings…` — agent templates clone a D1 agent row; plugin listings require `{ agentId }` and forward `plugin_install` so the runner writes `.opencode/plugins/<slug>/`; skill listings require `{ agentId }` and forward `skill_install` so the runner writes `.opencode/skills/<slug>/`. Submissions: `POST/GET /v1/marketplace/submissions` plus `…/:id/approve|reject`; Approve inserts into `marketplace_listings`.
@@ -68,7 +69,7 @@
 
 ## Current work
 
-- See [Roadmap.md](Roadmap.md). Active plan: provider-neutral hybrid Worker + Runner cut.
+- See [Roadmap.md](Roadmap.md). Hybrid cut; R2 parked under Blocked. Next Later: local hybrid smoke or shell file browser.
 
 ## Learned preferences
 
