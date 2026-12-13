@@ -168,6 +168,7 @@ function driverFor(presetId: string): ProviderDriver {
     case "xai":
     case "opencode-local":
     case "cli-local":
+    case "acp-local":
     case "custom":
       return getPreset(presetId).driver;
     default:
@@ -188,57 +189,73 @@ function defaultProfile(): ProviderProfile {
   };
 }
 
+async function ensureProviderProfile(
+  env: Env,
+  presetId: "openai" | "kilo" | "gemini" | "xai" | "opencode-local" | "cli-local" | "acp-local",
+  now: string,
+) {
+  const preset = getPreset(presetId);
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO provider_profiles (id, preset_id, label, base_url, model, secret_name, route, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      `profile_${preset.id}`,
+      preset.id,
+      preset.label,
+      preset.baseUrl,
+      preset.defaultModel,
+      preset.secretName,
+      preset.preferredRoute,
+      now,
+    )
+    .run();
+}
+
 async function ensureSeed(env: Env) {
+  const now = new Date().toISOString();
   const count = await env.DB.prepare(`SELECT COUNT(*) as c FROM provider_profiles`).first<{
     c: number;
   }>();
-  if ((count?.c ?? 0) > 0) return;
-  const now = new Date().toISOString();
-  for (const preset of [
-    getPreset("openai"),
-    getPreset("kilo"),
-    getPreset("gemini"),
-    getPreset("xai"),
-    getPreset("opencode-local"),
-  ]) {
+  if ((count?.c ?? 0) === 0) {
+    for (const presetId of [
+      "openai",
+      "kilo",
+      "gemini",
+      "xai",
+      "opencode-local",
+      "cli-local",
+      "acp-local",
+    ] as const) {
+      await ensureProviderProfile(env, presetId, now);
+    }
     await env.DB.prepare(
-      `INSERT OR IGNORE INTO provider_profiles (id, preset_id, label, base_url, model, secret_name, route, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO agents (id, label, provider_profile_id, workspace_path, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
     )
-      .bind(
-        `profile_${preset.id}`,
-        preset.id,
-        preset.label,
-        preset.baseUrl,
-        preset.defaultModel,
-        preset.secretName,
-        preset.preferredRoute,
-        now,
+      .bind("agent_1", "Primary", "profile_openai", "~/BotBox/Agents/agent_1", now)
+      .run();
+
+    for (const listing of SEED_LISTINGS) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO marketplace_listings
+         (id, slug, title, summary, category, instructions, default_provider_profile_id, files_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run();
-  }
-  await env.DB.prepare(
-    `INSERT OR IGNORE INTO agents (id, label, provider_profile_id, workspace_path, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-  )
-    .bind("agent_1", "Primary", "profile_openai", "~/BotBox/Agents/agent_1", now)
-    .run();
+        .bind(...seedBindValues(listing))
+        .run();
+    }
 
-  for (const listing of SEED_LISTINGS) {
     await env.DB.prepare(
-      `INSERT OR IGNORE INTO marketplace_listings
-       (id, slug, title, summary, category, instructions, default_provider_profile_id, files_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO teams (id, label, join_token, created_at) VALUES (?, ?, ?, ?)`,
     )
-      .bind(...seedBindValues(listing))
+      .bind("global", "Global", env.RUNNER_TOKEN ?? "", "2026-01-01T00:00:00.000Z")
       .run();
   }
 
-  await env.DB.prepare(
-    `INSERT OR IGNORE INTO teams (id, label, join_token, created_at) VALUES (?, ?, ?, ?)`,
-  )
-    .bind("global", "Global", env.RUNNER_TOKEN ?? "", "2026-01-01T00:00:00.000Z")
-    .run();
+  // Existing DBs still gain runner-only profiles without a wipe.
+  await ensureProviderProfile(env, "cli-local", now);
+  await ensureProviderProfile(env, "acp-local", now);
 }
 
 async function listMarketplace(env: Env): Promise<MarketplaceListing[]> {

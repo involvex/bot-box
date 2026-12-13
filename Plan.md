@@ -43,7 +43,7 @@ Ein Treiber `openai-compatible` (Chat Completions + SSE). Presets unterscheiden 
 
 OpenCode am Runner ist ein Workspace-Agent (`/api/session` im Agent-Verzeichnis, Events über `/api/event`). Andere lokale Gateways bleiben OpenAI-kompatible Chat Completions. `allow` beantwortet OpenCode-Permissions mit `once`; `ask` stellt sie in die Queue, und Approve/Reject am Shell (über Worker → Runner) antwortet mit `once` bzw. `reject`.
 
-Neben Chat Completions und der OpenCode-Session-API gibt es `cli-process` (Runner spawnt `BOTBOX_CLI_PROVIDER`). Ein ACP-Adapter kommt erst, wenn ein Provider keinen dieser drei Wege kann.
+Neben Chat Completions und der OpenCode-Session-API gibt es `cli-process` (Runner spawnt `BOTBOX_CLI_PROVIDER`) und `acp` (Runner spawnt `BOTBOX_ACP_PROVIDER` als stdio Agent Client Protocol).
 
 ---
 

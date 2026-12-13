@@ -106,6 +106,7 @@ pub fn provider_profile_id(index: usize) -> &'static str {
         2 => "profile_gemini",
         3 => "profile_xai",
         4 => "profile_opencode-local",
+        5 => "profile_acp-local",
         _ => "profile_openai",
     }
 }
@@ -496,6 +497,11 @@ mod tests {
         assert_eq!(probe.provider_profile_id, "profile_opencode-local");
         assert_eq!(probe.agent_id, "agent_2");
         assert_eq!(probe.team_id, "global");
+
+        state.provider = 5;
+        let acp = chat_request_json(&state, "hello");
+        let acp_probe: StreamRequestProbe = serde_json::from_str(&acp).unwrap();
+        assert_eq!(acp_probe.provider_profile_id, "profile_acp-local");
     }
 
     #[test]

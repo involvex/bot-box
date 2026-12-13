@@ -3,6 +3,8 @@
 ## Commands
 
 - `bun install` — JS workspace deps
+- `bun run build` — turbo build (hashes `CARGO_TARGET_DIR`)
+- `bun run build:force` — turbo build with `--force` (skip cache after moving target dir)
 - `bun run check` — turbo `bun check` typecheck across JS packages
 - `bun run fmt` / `bun run fmt:check` — format via `bunfig.toml` `[fmt]`
 - `rune check --pins-only` — identical Rune URL + rev
@@ -17,7 +19,7 @@
 - `bun run --filter @botbox/cli start -- health`
 - `bun run --filter @botbox/cli test`
 - `cargo test -p app` — headless shell + protocol fixture tests
-- `cargo xtask android --abi arm64-v8a` — build APK (no adb)
+- `cargo xtask android --abi arm64-v8a` — build APK (no adb; signs with `~/.android/debug.keystore`)
 
 ## Layout
 
@@ -47,8 +49,9 @@
 - Do not run `bunx create-turbo .` in this repo; Bun workspaces were added by hand beside the Cargo workspace.
 - Do not vendor Rune Kotlin sources; xtask loads them from the workspace Rune pin. Keep `KOTLIN_FILES` in `xtask/src/main.rs` in sync with `crates/rune/android/.../dev/rune/*.kt` at the pinned rev.
 - Do not run `adb install` / `am start` from agents; print the commands instead.
-- Prefer shared `CARGO_TARGET_DIR`; avoid `[build] target-dir` in `.cargo/config.toml`. When another project holds that lock, set `CARGO_TARGET_DIR` to `D:\repos\bot-box\target` for local builds.
-- Turbo 2 defaults to strict env: `ANDROID_HOME` / `ANDROID_SDK_ROOT` (and related) must stay in `turbo.json` `globalPassThroughEnv` or `turbo run build` drops them before xtask.
+- Prefer shared `CARGO_TARGET_DIR`; avoid `[build] target-dir` in `.cargo/config.toml`. When another project holds that lock, set `CARGO_TARGET_DIR` to a dedicated path (e.g. `F:\repos\cargo-target`). After moving it, use `bun run build:force` once if turbo still skips.
+- Turbo 2 defaults to strict env: `ANDROID_HOME` / `ANDROID_SDK_ROOT` (and related) must stay in `turbo.json` `globalPassThroughEnv` or `turbo run build` drops them before xtask. `CARGO_TARGET_DIR` is in `globalEnv` so path changes bust the cache.
+- xtask signs APKs with `%USERPROFILE%\.android\debug.keystore` (not under the wiped ABI out dir). First install after older throwaway certs: `adb uninstall dev.botbox.app` then `adb install -r`.
 - Android sources live under `mobile/android`, not `apps/mobile`.
 - `packageManager` is `bun@1.5.0`; `bun-types` tracks the matching canary until a stable 1.5.0 types package ships.
 - This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).
@@ -56,7 +59,7 @@
 - OpenCode on the runner uses `/api/session` plus `/api/event` in the agent directory. `OPENCODE_SERVER_PASSWORD` stays on the runner (HTTP Basic user `opencode`). Other local gateways stay on chat completions.
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. Only loopback and private LAN hosts are allowed.
 - Pair tab loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, same loopback/LAN allowlist) — the `apps/web` pairing UI. Windows hosts it via `El::native_view` + wry WebView2; other platforms show a fallback with the URL.
-- Provider drivers: `openai-compatible`, `opencode-workspace`, `cli-process` (runner `BOTBOX_CLI_PROVIDER` executable; JSON stdin → text stdout). Do not add an ACP adapter until a provider cannot use those three.
+- Provider drivers: `openai-compatible`, `opencode-workspace`, `cli-process` (`BOTBOX_CLI_PROVIDER`; JSON stdin → text stdout), `acp` (`BOTBOX_ACP_PROVIDER`; stdio ACP JSON-RPC).
 - Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin exposes `NativeView` / `El::native_view` (Windows Pair tab uses it).
 - Marketplace: `GET/POST /v1/marketplace/listings…` — agent templates clone a D1 agent row; plugin listings require `{ agentId }` and forward `plugin_install` so the runner writes `.opencode/plugins/<slug>/`; skill listings require `{ agentId }` and forward `skill_install` so the runner writes `.opencode/skills/<slug>/`. Submissions: `POST/GET /v1/marketplace/submissions` plus `…/:id/approve|reject`; Approve inserts into `marketplace_listings`.
 - Team tunnels: `GET/POST /v1/teams`, `GET /v1/teams/:id`, `POST …/rotate-token`. Runner connects to `/v1/runner/ws?team=<id>` with Bearer join token (`BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`). One active runner per team SessionHub (replace-on-connect). Chat/queue/files/install take optional `teamId` (default `global`). Mint tokens in `apps/web`; Rune toolbar selects the team.
