@@ -6,7 +6,6 @@ Scope: keep every item shippable with the current hybrid cut (Cloudflare Worker 
 
 Next cut. Each item is independently shippable and has a concrete done condition.
 
-- [ ] **Persist chat turns + resume** — add migration `0007_chat_turns.sql`, worker read/write of turns by `sessionId`, and have the Rune client replay the last N turns into `messages` instead of sending only the newest prompt. Done when two sends in one session carry the first turn and a client restart restores it.
 - [ ] **New chat / session reset** — a _New chat_ action in the toolbar issues a fresh `sessionId` and clears the in-memory stream without deleting stored turns. Done when a new session starts with no history and the old one is still resumable.
 - [ ] **Custom provider profiles** — `POST /v1/providers` creates a profile from a preset with secret **name** only (`ProviderProfile` already models it); wire the `custom` chip in the shell to base URL / model / secret name. Done when a custom OpenAI-compatible endpoint carries a full turn end-to-end.
 - [ ] **Provider secret + base URL guard** — restrict `resolveSecret` to known provider key names and reject non-HTTPS cloud base URLs except explicit loopback/LAN. Done when a crafted profile cannot read `RUNNER_TOKEN` or POST a worker secret to an arbitrary host.
@@ -41,6 +40,7 @@ Useful, still local-first; land after the Now cut settles.
 
 Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per item — no paid ads, boosts, or cold outreach.
 
+- [ ] Share persist chat turns + resume: free announcement draft in SHARE.md
 - [ ] Share files upload + smoke: free announcement draft in SHARE.md
 - [ ] Share shell file browser: free announcement draft in SHARE.md
 - [ ] Share local hybrid smoke: free announcement draft in SHARE.md
@@ -68,6 +68,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Persist chat turns + resume: D1 `chat_turns`, `GET /v1/sessions/:id/turns`, worker append on stream, Rune replay last N + resume
 - [x] Skeleton: `create-rune-app` in-place + Bun workspaces + `turbo.json` + pin check
 - [x] Protocol: OpenAI-compatible presets, event schema, fixtures, Rust mirror test
 - [x] Hybrid path: Worker (D1, SessionHub, SSE, cloud route) + Runner (outbound WS, local base URL, approval queue)

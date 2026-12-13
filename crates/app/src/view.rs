@@ -42,8 +42,7 @@ fn agent_nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize)
         .fill(bg)
         .motion(SPRING)
         .on_press(move |s: &mut State| {
-            s.agent_index = index;
-            s.screen = 0;
+            crate::stream::select_agent(s, index);
         })
         .child(
             el()
@@ -927,8 +926,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .border(1.0, k.c.border_muted)
                     .motion(SPRING)
                     .on_press(move |st: &mut State| {
-                        st.agent_index = index;
-                        st.screen = 0;
+                        crate::stream::select_agent(st, index);
                     })
                     .child(
                         text(label)
