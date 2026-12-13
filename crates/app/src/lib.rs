@@ -35,6 +35,10 @@ pub struct State {
     /// 0 = chat, 1 = marketplace, 2 = pair, 3 = files.
     pub screen: usize,
     pub provider: usize,
+    /// Custom OpenAI-compatible base URL (secret name only for the key).
+    pub custom_base_url: TextEdit,
+    pub custom_model: TextEdit,
+    pub custom_secret_name: TextEdit,
     pub stream: String,
     pub prompt: TextEdit,
     /// Active chat session id (`ses_{agentId}` default, or `ses_{agentId}_{…}` after New chat).
@@ -80,6 +84,9 @@ impl Default for State {
             agent_index: 0,
             screen: 0,
             provider: 0,
+            custom_base_url: TextEdit::new(""),
+            custom_model: TextEdit::new(""),
+            custom_secret_name: TextEdit::new(""),
             stream: String::new(),
             prompt: TextEdit::new(""),
             session_id: "ses_agent_1".into(),
@@ -136,6 +143,7 @@ impl State {
             3 => "xAI",
             4 => "OpenCode local",
             5 => "ACP",
+            6 => "Custom",
             _ => "OpenAI",
         }
     }
@@ -147,6 +155,7 @@ impl State {
             3 => "profile_xai",
             4 => "profile_opencode-local",
             5 => "profile_acp-local",
+            6 => "profile_custom",
             _ => "profile_openai",
         }
     }

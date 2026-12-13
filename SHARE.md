@@ -1,5 +1,28 @@
 # Share draft
 
+## Custom provider profiles
+
+### Audience
+
+Operators who want Bot-Box to talk to any OpenAI-compatible endpoint (local gateway, proxy, or third-party host) without forking the preset list.
+
+### Announcement
+
+Bot-Box now has a Custom provider chip. You set a base URL, model id, and the **name** of a worker secret (never the key itself). The shell upserts `profile_custom` via `POST /v1/providers`, then streams a normal cloud chat turn against that endpoint. Presets for OpenAI, Kilo, Gemini, xAI, OpenCode, and ACP stay as they were.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
+
 ## Audience
 
 People building a self-hosted agent workspace who need to move real files between a phone client and the machine running the agent.

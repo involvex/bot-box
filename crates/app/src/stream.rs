@@ -104,6 +104,17 @@ pub fn begin_turn(state: &mut State) {
             return;
         }
     };
+    let custom_save = if state.provider == 6 {
+        match custom_profile_body(state) {
+            Ok(body) => Some(body),
+            Err(message) => {
+                push_line(state, &format!("error custom: {message}"));
+                return;
+            }
+        }
+    } else {
+        None
+    };
     sync_session_id(state);
     state.streaming = true;
     state.turn_assistant.clear();
@@ -117,7 +128,41 @@ pub fn begin_turn(state: &mut State) {
         &format!("→ {} · streaming", State::provider_label(state.provider)),
     );
     let body = chat_request_json(state, &prompt);
-    std::thread::spawn(move || run_sse(endpoint, body));
+    std::thread::spawn(move || run_sse(endpoint, body, custom_save));
+}
+
+fn is_secret_name(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_uppercase() {
+        return false;
+    }
+    let rest_ok = chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    rest_ok && value.len() <= 64
+}
+
+fn custom_profile_body(state: &State) -> Result<String, String> {
+    let base_url = state.custom_base_url.text.trim();
+    let model = state.custom_model.text.trim();
+    let secret_name = state.custom_secret_name.text.trim();
+    if base_url.is_empty() || model.is_empty() || secret_name.is_empty() {
+        return Err("set base URL, model, and secret name".into());
+    }
+    if !is_secret_name(secret_name) {
+        return Err("secret name must look like OPENAI_API_KEY".into());
+    }
+    if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+        return Err("base URL must be http:// or https://".into());
+    }
+    Ok(serde_json::json!({
+        "presetId": "custom",
+        "baseUrl": base_url,
+        "model": model,
+        "secretName": secret_name,
+    })
+    .to_string())
 }
 
 pub fn chat_request_json(state: &State, prompt: &str) -> String {
@@ -339,6 +384,7 @@ pub fn provider_profile_id(index: usize) -> &'static str {
         3 => "profile_xai",
         4 => "profile_opencode-local",
         5 => "profile_acp-local",
+        6 => "profile_custom",
         _ => "profile_openai",
     }
 }
@@ -628,11 +674,74 @@ fn note(item: LiveNote) {
     }
 }
 
-fn run_sse(endpoint: WorkerEndpoint, body: String) {
+fn run_sse(endpoint: WorkerEndpoint, body: String, custom_save: Option<String>) {
+    if let Some(profile_body) = custom_save {
+        if let Err(message) = post_provider_profile(&endpoint, profile_body.as_bytes()) {
+            note(LiveNote::Failed(message));
+            note(LiveNote::End);
+            return;
+        }
+    }
     if let Err(message) = post_sse(&endpoint, body.as_bytes()) {
         note(LiveNote::Failed(message));
     }
     note(LiveNote::End);
+}
+
+fn post_provider_profile(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
+    let addr = format!("{}:{}", endpoint.host, endpoint.port);
+    let mut targets = addr.to_socket_addrs().map_err(|err| err.to_string())?;
+    let target = targets.next().ok_or("worker address did not resolve")?;
+    let mut stream = TcpStream::connect_timeout(&target, Duration::from_secs(3))
+        .map_err(|err| err.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .map_err(|err| err.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(|err| err.to_string())?;
+
+    let host_header = format!("{}:{}", endpoint.host, endpoint.port);
+    let header = format!(
+        "POST /v1/providers HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes()).map_err(|err| err.to_string())?;
+    stream.write_all(body).map_err(|err| err.to_string())?;
+
+    let mut raw = Vec::new();
+    loop {
+        let mut buf = [0u8; 4096];
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&buf[..n]),
+            Err(err)
+                if err.kind() == std::io::ErrorKind::WouldBlock
+                    || err.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                break;
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+        if raw.len() > 65_536 {
+            return Err("provider profile response too large".into());
+        }
+    }
+
+    let header_end = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or("provider profile response had no headers")?;
+    let header_text = String::from_utf8_lossy(&raw[..header_end]).to_string();
+    let status_line = header_text.lines().next().unwrap_or("");
+    let status_ok = status_line.contains(" 200 ")
+        || status_line.ends_with(" 200")
+        || status_line.contains(" 201 ")
+        || status_line.ends_with(" 201");
+    if !status_ok {
+        return Err(format!("save profile failed: {status_line}"));
+    }
+    Ok(())
 }
 
 fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
@@ -824,6 +933,11 @@ mod tests {
         let acp = chat_request_json(&state, "hello");
         let acp_probe: StreamRequestProbe = serde_json::from_str(&acp).unwrap();
         assert_eq!(acp_probe.provider_profile_id, "profile_acp-local");
+
+        state.provider = 6;
+        let custom = chat_request_json(&state, "hello");
+        let custom_probe: StreamRequestProbe = serde_json::from_str(&custom).unwrap();
+        assert_eq!(custom_probe.provider_profile_id, "profile_custom");
     }
 
     #[test]
@@ -833,6 +947,16 @@ mod tests {
         assert!(!state.streaming);
         assert!(state.prompt.text.is_empty());
         assert!(state.stream.contains("error prompt"));
+    }
+
+    #[test]
+    fn empty_custom_fields_refuse_to_start_a_turn() {
+        let mut state = State::default();
+        state.provider = 6;
+        state.prompt = rune::TextEdit::new("hello");
+        begin_turn(&mut state);
+        assert!(!state.streaming);
+        assert!(state.stream.contains("error custom"));
     }
 
     #[test]
