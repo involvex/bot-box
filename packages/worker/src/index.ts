@@ -14,6 +14,9 @@ import {
   findSeedListing,
   installFromListing,
   listingFromRow,
+  planPluginInstall,
+  pluginInstallForwardBody,
+  seedBindValues,
   type MarketplaceListing,
 } from "./marketplace.ts";
 import { streamOpenAiCompatible } from "./openai-compat.ts";
@@ -125,19 +128,10 @@ async function ensureSeed(env: Env) {
   for (const listing of SEED_LISTINGS) {
     await env.DB.prepare(
       `INSERT OR IGNORE INTO marketplace_listings
-       (id, slug, title, summary, category, instructions, default_provider_profile_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, slug, title, summary, category, instructions, default_provider_profile_id, files_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(
-        listing.id,
-        listing.slug,
-        listing.title,
-        listing.summary,
-        listing.category,
-        listing.instructions,
-        listing.defaultProviderProfileId,
-        listing.createdAt,
-      )
+      .bind(...seedBindValues(listing))
       .run();
   }
 }
@@ -146,7 +140,8 @@ async function listMarketplace(env: Env): Promise<MarketplaceListing[]> {
   try {
     const { results } = await env.DB.prepare(
       `SELECT id, slug, title, summary, category, instructions,
-              default_provider_profile_id as defaultProviderProfileId, created_at as createdAt
+              default_provider_profile_id as defaultProviderProfileId,
+              files_json as filesJson, created_at as createdAt
        FROM marketplace_listings ORDER BY title`,
     ).all();
     if (results && results.length > 0) {
@@ -165,7 +160,8 @@ async function getMarketplaceListing(
   try {
     const row = await env.DB.prepare(
       `SELECT id, slug, title, summary, category, instructions,
-              default_provider_profile_id as defaultProviderProfileId, created_at as createdAt
+              default_provider_profile_id as defaultProviderProfileId,
+              files_json as filesJson, created_at as createdAt
        FROM marketplace_listings WHERE id = ? OR slug = ?`,
     )
       .bind(idOrSlug, idOrSlug)
@@ -424,6 +420,47 @@ export default {
     if (installMatch && request.method === "POST") {
       const listing = await getMarketplaceListing(env, decodeURIComponent(installMatch[1]!));
       if (!listing) return json({ error: "not_found" }, { status: 404 });
+      const body = (await request.json().catch(() => ({}))) as { agentId?: string };
+
+      if (listing.category === "plugins") {
+        let agentId = body.agentId ?? "";
+        try {
+          agentId = assertAgentId(agentId);
+        } catch {
+          return json({ error: "agent_id_required" }, { status: 400 });
+        }
+        let installed;
+        try {
+          installed = planPluginInstall(listing, agentId);
+        } catch (err) {
+          return json(
+            { error: err instanceof Error ? err.message : "install_failed" },
+            { status: 400 },
+          );
+        }
+        try {
+          const forward = await hubStub(env, "global").fetch("https://hub/runner/forward", {
+            method: "POST",
+            body: JSON.stringify(pluginInstallForwardBody(listing, agentId)),
+          });
+          if (!forward.ok) return json({ error: "runner_unavailable" }, { status: 503 });
+        } catch {
+          return json({ error: "runner_unavailable" }, { status: 503 });
+        }
+        const now = new Date().toISOString();
+        try {
+          await env.DB.prepare(
+            `INSERT OR REPLACE INTO agent_plugins (agent_id, listing_id, slug, installed_at)
+             VALUES (?, ?, ?, ?)`,
+          )
+            .bind(agentId, listing.id, listing.slug, now)
+            .run();
+        } catch {
+          /* ok in tests without D1 */
+        }
+        return json(installed, { status: 201 });
+      }
+
       let existingIds: string[] = [];
       try {
         const { results } = await env.DB.prepare(`SELECT id FROM agents`).all<{ id: string }>();

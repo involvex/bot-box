@@ -10,7 +10,7 @@
 Rune Client (crates/app)
   ↔ POST /v1/chat/stream (SSE)
 Cloudflare Worker (packages/worker)
-  ├── D1 (agents, providers, workspaces, tasks, messages, file meta, pairing, marketplace listings)
+  ├── D1 (agents, providers, workspaces, tasks, messages, file meta, pairing, marketplace listings + agent_plugins)
   ├── SessionHub DO (live stream, client subscribers, runner socket)
   ├── cloud route → OpenAI-compatible API (OpenAI / Kilo / Gemini / xAI / custom)
   └── runner route → outbound WS → Self-Host Runner

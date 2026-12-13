@@ -17,6 +17,13 @@ pub struct MarketListing {
     pub slug: String,
     pub title: String,
     pub summary: String,
+    pub category: String,
+}
+
+impl MarketListing {
+    pub fn is_plugin(&self) -> bool {
+        self.category == "plugins"
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,12 +33,21 @@ pub struct InstalledAgent {
     pub provider_profile_id: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledPlugin {
+    pub slug: String,
+    pub label: String,
+    pub agent_id: String,
+}
+
 #[derive(Deserialize)]
 struct ListingDto {
     id: String,
     slug: String,
     title: String,
     summary: String,
+    #[serde(default)]
+    category: String,
 }
 
 #[derive(Deserialize)]
@@ -41,7 +57,10 @@ struct ListResponse {
 
 #[derive(Deserialize)]
 struct InstallResponse {
-    agent: InstallAgentDto,
+    #[serde(default)]
+    agent: Option<InstallAgentDto>,
+    #[serde(default)]
+    plugin: Option<InstallPluginDto>,
 }
 
 #[derive(Deserialize)]
@@ -52,9 +71,18 @@ struct InstallAgentDto {
     provider_profile_id: String,
 }
 
+#[derive(Deserialize)]
+struct InstallPluginDto {
+    slug: String,
+    label: String,
+    #[serde(rename = "agentId")]
+    agent_id: String,
+}
+
 enum MarketNote {
     Listings(Vec<MarketListing>),
     Installed(InstalledAgent),
+    PluginInstalled(InstalledPlugin),
     Failed(String),
 }
 
@@ -80,7 +108,15 @@ pub fn poll(state: &mut State) -> bool {
     let notes = match MARKET.lock() {
         Ok(mut inbox) => {
             let notes = std::mem::take(&mut inbox.notes);
-            if notes.iter().any(|note| matches!(note, MarketNote::Listings(_) | MarketNote::Installed(_) | MarketNote::Failed(_))) {
+            if notes.iter().any(|note| {
+                matches!(
+                    note,
+                    MarketNote::Listings(_)
+                        | MarketNote::Installed(_)
+                        | MarketNote::PluginInstalled(_)
+                        | MarketNote::Failed(_)
+                )
+            }) {
                 inbox.busy = false;
             }
             notes
@@ -117,6 +153,16 @@ pub fn poll(state: &mut State) -> bool {
                     agent.label, agent.id
                 ));
             }
+            MarketNote::PluginInstalled(plugin) => {
+                state.market_status = format!(
+                    "Plugin {} → {}",
+                    plugin.label, plugin.agent_id
+                );
+                state.stream.push_str(&format!(
+                    "\nmarketplace plugin {} installed on {} (.opencode/plugins/{})\n",
+                    plugin.label, plugin.agent_id, plugin.slug
+                ));
+            }
             MarketNote::Failed(message) => {
                 state.market_status = format!("error: {message}");
             }
@@ -149,6 +195,11 @@ pub fn refresh(state: &mut State) {
                             slug: item.slug,
                             title: item.title,
                             summary: item.summary,
+                            category: if item.category.is_empty() {
+                                "agents".into()
+                            } else {
+                                item.category
+                            },
                         })
                         .collect(),
                 )),
@@ -170,6 +221,23 @@ pub fn install(state: &mut State, listing_id: String) {
             return;
         }
     };
+    let listing = state
+        .market_listings
+        .iter()
+        .find(|row| row.id == listing_id)
+        .cloned();
+    let body = if listing.as_ref().is_some_and(|row| row.is_plugin()) {
+        let agent = match state.agents.get(state.agent_index) {
+            Some(agent) => agent,
+            None => {
+                state.market_status = "error: select an agent first".into();
+                return;
+            }
+        };
+        format!(r#"{{"agentId":"{}"}}"#, agent.id)
+    } else {
+        "{}".into()
+    };
     set_busy(true);
     state.market_status = "Installing…".into();
     let path = format!(
@@ -177,13 +245,25 @@ pub fn install(state: &mut State, listing_id: String) {
         encode_path_segment(&listing_id)
     );
     std::thread::spawn(move || {
-        match http_json(&endpoint, "POST", &path, Some(b"{}")) {
+        match http_json(&endpoint, "POST", &path, Some(body.as_bytes())) {
             Ok(raw) => match serde_json::from_str::<InstallResponse>(&raw) {
-                Ok(body) => note(MarketNote::Installed(InstalledAgent {
-                    id: body.agent.id,
-                    label: body.agent.label,
-                    provider_profile_id: body.agent.provider_profile_id,
-                })),
+                Ok(body) => {
+                    if let Some(plugin) = body.plugin {
+                        note(MarketNote::PluginInstalled(InstalledPlugin {
+                            slug: plugin.slug,
+                            label: plugin.label,
+                            agent_id: plugin.agent_id,
+                        }));
+                    } else if let Some(agent) = body.agent {
+                        note(MarketNote::Installed(InstalledAgent {
+                            id: agent.id,
+                            label: agent.label,
+                            provider_profile_id: agent.provider_profile_id,
+                        }));
+                    } else {
+                        note(MarketNote::Failed("empty install response".into()));
+                    }
+                }
                 Err(err) => note(MarketNote::Failed(err.to_string())),
             },
             Err(err) => note(MarketNote::Failed(err)),
