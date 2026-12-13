@@ -87,6 +87,16 @@ Marketplace skills are live. Pick an agent, open Market, and Install on a skill 
 
 Repo: https://github.com/involvex/bot-box
 
+## Marketplace review-queue
+
+### Audience
+Someone running Bot-Box locally who wants to propose marketplace agents, plugins, or skills and approve them before they become installable listings.
+
+### Announcement
+Marketplace submissions are live. Open Market, fill in title/summary/body, pick Agent / Plugin / Skill, and Submit. Pending items show in the review queue; Approve promotes them into listings (Reject drops them). No extra auth beyond the usual loopback/LAN worker URL.
+
+Repo: https://github.com/involvex/bot-box
+
 ## Editable prompt
 
 ### Audience

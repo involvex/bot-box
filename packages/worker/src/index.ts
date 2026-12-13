@@ -2,6 +2,7 @@ import {
   assertAgentId,
   assertWorkspaceRelative,
   getPreset,
+  isMarketplaceSubmitRequest,
   type BotBoxEvent,
   type ChatStreamRequest,
   type ProviderDriver,
@@ -10,16 +11,28 @@ import {
 } from "@botbox/protocol";
 import { persistFileMeta, planFileUpload, type FileUploadInput } from "./files.ts";
 import {
+  MEMORY_LISTINGS,
   SEED_LISTINGS,
+  approveSubmission,
+  createSubmission,
+  findMemoryListing,
+  findMemorySubmission,
   findSeedListing,
   installFromListing,
+  listMemorySubmissions,
   listingFromRow,
   planPluginInstall,
   planSkillInstall,
   pluginInstallForwardBody,
+  rejectSubmission,
+  rememberListing,
+  rememberSubmission,
   seedBindValues,
   skillInstallForwardBody,
+  submissionBindValues,
+  submissionFromRow,
   type MarketplaceListing,
+  type MarketplaceSubmission,
 } from "./marketplace.ts";
 import { streamOpenAiCompatible } from "./openai-compat.ts";
 import { SessionHub, type Env } from "./session-hub.ts";
@@ -152,7 +165,7 @@ async function listMarketplace(env: Env): Promise<MarketplaceListing[]> {
   } catch {
     /* D1 unbound or migration pending */
   }
-  return SEED_LISTINGS;
+  return [...SEED_LISTINGS, ...MEMORY_LISTINGS];
 }
 
 async function getMarketplaceListing(
@@ -172,7 +185,88 @@ async function getMarketplaceListing(
   } catch {
     /* fall through to seed */
   }
-  return findSeedListing(idOrSlug) ?? null;
+  return findSeedListing(idOrSlug) ?? findMemoryListing(idOrSlug) ?? null;
+}
+
+async function listSubmissions(
+  env: Env,
+  status?: MarketplaceSubmission["status"],
+): Promise<MarketplaceSubmission[]> {
+  try {
+    const query = status
+      ? `SELECT id, slug, title, summary, category, instructions,
+                default_provider_profile_id as defaultProviderProfileId,
+                files_json as filesJson, status, created_at as createdAt,
+                reviewed_at as reviewedAt
+         FROM marketplace_submissions WHERE status = ? ORDER BY created_at`
+      : `SELECT id, slug, title, summary, category, instructions,
+                default_provider_profile_id as defaultProviderProfileId,
+                files_json as filesJson, status, created_at as createdAt,
+                reviewed_at as reviewedAt
+         FROM marketplace_submissions ORDER BY created_at`;
+    const stmt = status
+      ? env.DB.prepare(query).bind(status)
+      : env.DB.prepare(query);
+    const { results } = await stmt.all();
+    if (results) {
+      return results.map((row) => submissionFromRow(row as Record<string, unknown>));
+    }
+  } catch {
+    /* D1 unbound */
+  }
+  return listMemorySubmissions(status);
+}
+
+async function getSubmission(
+  env: Env,
+  idOrSlug: string,
+): Promise<MarketplaceSubmission | null> {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT id, slug, title, summary, category, instructions,
+              default_provider_profile_id as defaultProviderProfileId,
+              files_json as filesJson, status, created_at as createdAt,
+              reviewed_at as reviewedAt
+       FROM marketplace_submissions WHERE id = ? OR slug = ?`,
+    )
+      .bind(idOrSlug, idOrSlug)
+      .first();
+    if (row) return submissionFromRow(row as Record<string, unknown>);
+  } catch {
+    /* fall through */
+  }
+  return findMemorySubmission(idOrSlug) ?? null;
+}
+
+async function persistSubmission(env: Env, submission: MarketplaceSubmission): Promise<void> {
+  rememberSubmission(submission);
+  try {
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO marketplace_submissions
+       (id, slug, title, summary, category, instructions, default_provider_profile_id,
+        files_json, status, created_at, reviewed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(...submissionBindValues(submission))
+      .run();
+  } catch {
+    /* ok without D1 */
+  }
+}
+
+async function persistApprovedListing(env: Env, listing: MarketplaceListing): Promise<void> {
+  rememberListing(listing);
+  try {
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO marketplace_listings
+       (id, slug, title, summary, category, instructions, default_provider_profile_id, files_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(...seedBindValues(listing))
+      .run();
+  } catch {
+    /* ok without D1 */
+  }
 }
 
 export default {
@@ -522,6 +616,83 @@ export default {
         /* ok in tests without D1 */
       }
       return json(installed, { status: 201 });
+    }
+
+    if (path === "/v1/marketplace/submissions" && request.method === "GET") {
+      const statusParam = url.searchParams.get("status");
+      const status =
+        statusParam === "pending" || statusParam === "approved" || statusParam === "rejected"
+          ? statusParam
+          : undefined;
+      return json({ items: await listSubmissions(env, status) });
+    }
+
+    if (path === "/v1/marketplace/submissions" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!isMarketplaceSubmitRequest(body)) {
+        return json({ error: "invalid_submission" }, { status: 400 });
+      }
+      let submission: MarketplaceSubmission;
+      try {
+        submission = createSubmission(body);
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "invalid_submission" },
+          { status: 400 },
+        );
+      }
+      const existingListing = await getMarketplaceListing(env, submission.slug);
+      if (existingListing) {
+        return json({ error: "slug_taken" }, { status: 409 });
+      }
+      await persistSubmission(env, submission);
+      return json(submission, { status: 201 });
+    }
+
+    const submissionMatch = path.match(/^\/v1\/marketplace\/submissions\/([^/]+)$/);
+    if (submissionMatch && request.method === "GET") {
+      const submission = await getSubmission(env, decodeURIComponent(submissionMatch[1]!));
+      if (!submission) return json({ error: "not_found" }, { status: 404 });
+      return json(submission);
+    }
+
+    const approveMatch = path.match(/^\/v1\/marketplace\/submissions\/([^/]+)\/approve$/);
+    if (approveMatch && request.method === "POST") {
+      const submission = await getSubmission(env, decodeURIComponent(approveMatch[1]!));
+      if (!submission) return json({ error: "not_found" }, { status: 404 });
+      let approved;
+      try {
+        approved = approveSubmission(submission);
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "not_pending" },
+          { status: 409 },
+        );
+      }
+      const existingListing = await getMarketplaceListing(env, approved.listing.slug);
+      if (existingListing && existingListing.id !== approved.listing.id) {
+        return json({ error: "slug_taken" }, { status: 409 });
+      }
+      await persistApprovedListing(env, approved.listing);
+      await persistSubmission(env, approved.submission);
+      return json({ submission: approved.submission, listing: approved.listing });
+    }
+
+    const rejectMatch = path.match(/^\/v1\/marketplace\/submissions\/([^/]+)\/reject$/);
+    if (rejectMatch && request.method === "POST") {
+      const submission = await getSubmission(env, decodeURIComponent(rejectMatch[1]!));
+      if (!submission) return json({ error: "not_found" }, { status: 404 });
+      let rejected;
+      try {
+        rejected = rejectSubmission(submission);
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "not_pending" },
+          { status: 409 },
+        );
+      }
+      await persistSubmission(env, rejected);
+      return json(rejected);
     }
 
     if (path === "/v1/runner/ws") {

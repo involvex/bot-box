@@ -36,7 +36,13 @@ pub struct State {
     pub worker_url: String,
     pub agents: Vec<AgentEntry>,
     pub market_listings: Vec<marketplace::MarketListing>,
+    pub market_submissions: Vec<marketplace::MarketSubmission>,
     pub market_status: String,
+    /// 0 = agents, 1 = plugins, 2 = skills.
+    pub market_submit_category: usize,
+    pub market_submit_title: TextEdit,
+    pub market_submit_summary: TextEdit,
+    pub market_submit_body: TextEdit,
 }
 
 impl Default for State {
@@ -63,7 +69,12 @@ impl Default for State {
                 },
             ],
             market_listings: Vec::new(),
+            market_submissions: Vec::new(),
             market_status: "Open Market to load listings".into(),
+            market_submit_category: 0,
+            market_submit_title: TextEdit::new(""),
+            market_submit_summary: TextEdit::new(""),
+            market_submit_body: TextEdit::new(""),
         }
     }
 }
@@ -76,6 +87,24 @@ impl State {
             3 => "xAI",
             4 => "OpenCode local",
             _ => "OpenAI",
+        }
+    }
+
+    pub fn provider_profile_id(index: usize) -> &'static str {
+        match index {
+            1 => "profile_kilo",
+            2 => "profile_gemini",
+            3 => "profile_xai",
+            4 => "profile_opencode-local",
+            _ => "profile_openai",
+        }
+    }
+
+    pub fn market_submit_category_label(index: usize) -> &'static str {
+        match index {
+            1 => "Plugin",
+            2 => "Skill",
+            _ => "Agent",
         }
     }
 }
@@ -304,6 +333,27 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("market-card-0").is_some());
         assert!(rt.find("market-install-0").is_some());
+    }
+
+    #[test]
+    fn market_shows_submit_form_and_pending_review() {
+        let mut state = State::default();
+        state.screen = 1;
+        state.market_submissions = vec![marketplace::MarketSubmission {
+            id: "sub_desk".into(),
+            slug: "desk-notes".into(),
+            title: "Desk notes".into(),
+            summary: "Short desk".into(),
+            category: "agents".into(),
+            status: "pending".into(),
+        }];
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("market-submit").is_some());
+        assert!(rt.find("market-submit-btn").is_some());
+        assert!(rt.find("market-pending-0").is_some());
+        assert!(rt.find("market-approve-0").is_some());
+        assert!(rt.find("market-reject-0").is_some());
     }
 }
 

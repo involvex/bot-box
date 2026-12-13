@@ -6,15 +6,34 @@ import type {
   MarketplacePluginInstallResult,
   MarketplaceSkillInstallResult,
   MarketplaceInstallResult,
+  MarketplaceSubmission,
+  MarketplaceSubmitRequest,
 } from "@botbox/protocol";
-import { assertAgentId, assertWorkspaceRelative } from "@botbox/protocol";
+import {
+  assertAgentId,
+  assertWorkspaceRelative,
+  isMarketplaceSubmitRequest,
+} from "@botbox/protocol";
 
 export type {
   MarketplaceListing,
   MarketplacePluginInstallResult,
   MarketplaceSkillInstallResult,
   MarketplaceInstallResult,
+  MarketplaceSubmission,
+  MarketplaceSubmitRequest,
 };
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** In-memory fallback when D1 is unbound (unit tests). */
+export const MEMORY_SUBMISSIONS: MarketplaceSubmission[] = [];
+export const MEMORY_LISTINGS: MarketplaceListing[] = [];
+
+export function resetMemoryMarketplace(): void {
+  MEMORY_SUBMISSIONS.length = 0;
+  MEMORY_LISTINGS.length = 0;
+}
 
 const CITE_PLUGIN_INDEX = `import { Plugin } from "@opencode/plugin";
 
@@ -207,6 +226,21 @@ export function findSeedListing(idOrSlug: string): MarketplaceListing | undefine
   return SEED_LISTINGS.find((item) => item.id === idOrSlug || item.slug === idOrSlug);
 }
 
+export function findMemoryListing(idOrSlug: string): MarketplaceListing | undefined {
+  return MEMORY_LISTINGS.find((item) => item.id === idOrSlug || item.slug === idOrSlug);
+}
+
+export function rememberListing(listing: MarketplaceListing): void {
+  const index = MEMORY_LISTINGS.findIndex(
+    (row) => row.id === listing.id || row.slug === listing.slug,
+  );
+  if (index >= 0) {
+    MEMORY_LISTINGS[index] = listing;
+  } else {
+    MEMORY_LISTINGS.push(listing);
+  }
+}
+
 export function nextInstalledAgentId(existingIds: string[], slug: string): string {
   const base = `agent_mkt_${slug.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`;
   if (!existingIds.includes(base)) return base;
@@ -365,4 +399,194 @@ export function seedBindValues(listing: MarketplaceListing): unknown[] {
     "[]",
     listing.createdAt,
   ];
+}
+
+export function assertMarketplaceSlug(slug: string): string {
+  const value = slug.trim().toLowerCase();
+  if (!SLUG.test(value)) {
+    throw new Error("invalid_slug");
+  }
+  return value;
+}
+
+export function submissionFromRow(row: Record<string, unknown>): MarketplaceSubmission {
+  const listing = listingFromRow(row);
+  const statusRaw = String(row.status ?? "pending");
+  const status =
+    statusRaw === "approved" || statusRaw === "rejected" ? statusRaw : "pending";
+  const reviewedAt = row.reviewedAt ?? row.reviewed_at;
+  const meta = {
+    status: status as MarketplaceSubmission["status"],
+    ...(typeof reviewedAt === "string" && reviewedAt
+      ? { reviewedAt: String(reviewedAt) }
+      : {}),
+  };
+  if (listing.category === "plugins") {
+    return { ...listing, ...meta };
+  }
+  if (listing.category === "skills") {
+    return { ...listing, ...meta };
+  }
+  return { ...listing, ...meta };
+}
+
+export function submissionBindValues(submission: MarketplaceSubmission): unknown[] {
+  if (submission.category === "plugins" || submission.category === "skills") {
+    return [
+      submission.id,
+      submission.slug,
+      submission.title,
+      submission.summary,
+      submission.category,
+      "",
+      "",
+      JSON.stringify(submission.files),
+      submission.status,
+      submission.createdAt,
+      submission.reviewedAt ?? null,
+    ];
+  }
+  return [
+    submission.id,
+    submission.slug,
+    submission.title,
+    submission.summary,
+    submission.category,
+    submission.instructions,
+    submission.defaultProviderProfileId,
+    "[]",
+    submission.status,
+    submission.createdAt,
+    submission.reviewedAt ?? null,
+  ];
+}
+
+export function createSubmission(
+  request: MarketplaceSubmitRequest,
+  now = new Date().toISOString(),
+): MarketplaceSubmission {
+  if (!isMarketplaceSubmitRequest(request)) {
+    throw new Error("invalid_submission");
+  }
+  const slug = assertMarketplaceSlug(request.slug);
+  const id = `sub_${slug}_${now.replace(/[^0-9]/g, "").slice(0, 14)}`;
+  const title = request.title.trim();
+  const summary = request.summary.trim();
+  if (!title || !summary) {
+    throw new Error("invalid_submission");
+  }
+  if (request.category === "agents") {
+    return {
+      id,
+      slug,
+      title,
+      summary,
+      category: "agents",
+      instructions: request.instructions,
+      defaultProviderProfileId: request.defaultProviderProfileId,
+      status: "pending",
+      createdAt: now,
+    };
+  }
+  if (request.files.length === 0) {
+    throw new Error("files_required");
+  }
+  for (const file of request.files) {
+    assertWorkspaceRelative(file.path);
+  }
+  if (request.category === "skills") {
+    const hasSkillMd = request.files.some((file) => file.path === "SKILL.md");
+    if (!hasSkillMd) {
+      throw new Error("skill_md_required");
+    }
+  }
+  return {
+    id,
+    slug,
+    title,
+    summary,
+    category: request.category,
+    files: request.files,
+    status: "pending",
+    createdAt: now,
+  };
+}
+
+export function listingFromSubmission(submission: MarketplaceSubmission): MarketplaceListing {
+  if (submission.category === "plugins") {
+    return {
+      id: `listing_${submission.slug}`,
+      slug: submission.slug,
+      title: submission.title,
+      summary: submission.summary,
+      category: "plugins",
+      files: submission.files,
+      createdAt: submission.createdAt,
+    };
+  }
+  if (submission.category === "skills") {
+    return {
+      id: `listing_${submission.slug}`,
+      slug: submission.slug,
+      title: submission.title,
+      summary: submission.summary,
+      category: "skills",
+      files: submission.files,
+      createdAt: submission.createdAt,
+    };
+  }
+  return {
+    id: `listing_${submission.slug}`,
+    slug: submission.slug,
+    title: submission.title,
+    summary: submission.summary,
+    category: "agents",
+    instructions: submission.instructions,
+    defaultProviderProfileId: submission.defaultProviderProfileId,
+    createdAt: submission.createdAt,
+  };
+}
+
+export function approveSubmission(
+  submission: MarketplaceSubmission,
+  now = new Date().toISOString(),
+): { submission: MarketplaceSubmission; listing: MarketplaceListing } {
+  if (submission.status !== "pending") {
+    throw new Error("not_pending");
+  }
+  return {
+    submission: { ...submission, status: "approved", reviewedAt: now },
+    listing: listingFromSubmission(submission),
+  };
+}
+
+export function rejectSubmission(
+  submission: MarketplaceSubmission,
+  now = new Date().toISOString(),
+): MarketplaceSubmission {
+  if (submission.status !== "pending") {
+    throw new Error("not_pending");
+  }
+  return { ...submission, status: "rejected", reviewedAt: now };
+}
+
+export function rememberSubmission(submission: MarketplaceSubmission): void {
+  const index = MEMORY_SUBMISSIONS.findIndex((row) => row.id === submission.id);
+  if (index >= 0) {
+    MEMORY_SUBMISSIONS[index] = submission;
+  } else {
+    MEMORY_SUBMISSIONS.push(submission);
+  }
+}
+
+export function findMemorySubmission(idOrSlug: string): MarketplaceSubmission | undefined {
+  return MEMORY_SUBMISSIONS.find((row) => row.id === idOrSlug || row.slug === idOrSlug);
+}
+
+export function listMemorySubmissions(
+  status?: MarketplaceSubmission["status"],
+): MarketplaceSubmission[] {
+  const rows = [...MEMORY_SUBMISSIONS].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  if (!status) return rows;
+  return rows.filter((row) => row.status === status);
 }
