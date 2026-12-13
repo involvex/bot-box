@@ -1,0 +1,8 @@
+{
+  "type": "file_chunk",
+  "fileId": "file_1",
+  "agentId": "agent_1",
+  "index": 0,
+  "dataBase64": "aGVsbG8=",
+  "last": true
+}
