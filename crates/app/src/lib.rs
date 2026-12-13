@@ -39,6 +39,8 @@ pub struct State {
     pub custom_base_url: TextEdit,
     pub custom_model: TextEdit,
     pub custom_secret_name: TextEdit,
+    /// Optional per-turn model override (`ChatStreamRequest.model`).
+    pub turn_model: TextEdit,
     pub stream: String,
     pub prompt: TextEdit,
     /// Active chat session id (`ses_{agentId}` default, or `ses_{agentId}_{…}` after New chat).
@@ -87,6 +89,7 @@ impl Default for State {
             custom_base_url: TextEdit::new(""),
             custom_model: TextEdit::new(""),
             custom_secret_name: TextEdit::new(""),
+            turn_model: TextEdit::new(""),
             stream: String::new(),
             prompt: TextEdit::new(""),
             session_id: "ses_agent_1".into(),
@@ -145,6 +148,16 @@ impl State {
             5 => "ACP",
             6 => "Custom",
             _ => "OpenAI",
+        }
+    }
+
+    pub fn provider_default_model(index: usize) -> &'static str {
+        match index {
+            1 => "anthropic/claude-sonnet-4.6",
+            2 => "gemini-2.5-flash",
+            3 => "grok-4",
+            4 | 5 | 6 => "",
+            _ => "gpt-4.1",
         }
     }
 
@@ -238,6 +251,7 @@ mod tests {
         assert!(rt.find("stream").is_some());
         assert!(rt.find("runner-badge").is_some());
         assert!(rt.find("providers").is_some());
+        assert!(rt.find("turn-model").is_some());
         assert!(rt.find("content").is_some());
     }
 

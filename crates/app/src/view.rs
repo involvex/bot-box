@@ -384,11 +384,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
 
     let provider_name = State::provider_label(s.provider);
+    let model_label = crate::stream::resolved_model(s);
     let agent_label = s
         .agents
         .get(s.agent_index)
         .map(|agent| agent.label.as_str())
         .unwrap_or("Agent");
+    let chat_header = if model_label.is_empty() {
+        format!("Agent · {agent_label} · Provider · {provider_name}")
+    } else {
+        format!("Agent · {agent_label} · Provider · {provider_name} · {model_label}")
+    };
     let stream_body = if s.stream.is_empty() {
         "Stream idle — send a prompt once the worker is up.".to_string()
     } else {
@@ -407,6 +413,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(provider_chip(&k, "OpenCode", "prov-4", s.provider == 4, 4))
         .child(provider_chip(&k, "ACP", "prov-5", s.provider == 5, 5))
         .child(provider_chip(&k, "Custom", "prov-6", s.provider == 6, 6));
+
+    let model_placeholder = {
+        let default_model = State::provider_default_model(s.provider);
+        if default_model.is_empty() {
+            "model id"
+        } else {
+            default_model
+        }
+    };
+    let model_field = TextInput::new(&s.turn_model)
+        .placeholder(model_placeholder)
+        .label("Model")
+        .width(None)
+        .height(36.0)
+        .on_edit(|s: &mut State| &mut s.turn_model)
+        .build(&k)
+        .key("turn-model");
 
     let custom_fields = (s.provider == 6).then(|| {
         col()
@@ -453,11 +476,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(12.0)
         .fill(k.c.layer_01)
         .child(
-            text(format!("Agent · {agent_label} · Provider · {provider_name}"))
+            text(chat_header)
                 .font(FONT_UI_SEMIBOLD)
                 .color(k.c.text_base),
         )
         .child(providers_row)
+        .child(model_field)
         .children(custom_fields)
         .child(
             col()
