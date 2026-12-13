@@ -67,6 +67,16 @@ Bot-Box now has a small Marketplace. The worker stores agent templates in D1 and
 
 Repo: https://github.com/involvex/bot-box
 
+## Marketplace plugins
+
+### Audience
+Someone running Bot-Box with a self-host runner who wants OpenCode plugins from the Market tab.
+
+### Announcement
+Marketplace plugins are live. Pick an agent, open Market, and Install on a plugin listing. The worker forwards a `plugin_install` to the runner, which writes the pack under `.opencode/plugins/<slug>/` in that agent’s workspace so OpenCode can load it on the next session. Agent templates still clone as before. Skills and a review queue are still Later.
+
+Repo: https://github.com/involvex/bot-box
+
 ## Editable prompt
 
 ### Audience

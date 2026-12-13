@@ -109,8 +109,23 @@ fn screen_nav_item(k: &Kit, label: &str, key: &str, selected: bool, screen: usiz
         )
 }
 
-fn market_listing_card(k: &Kit, listing: &crate::marketplace::MarketListing, index: usize) -> El {
+fn market_listing_card(
+    k: &Kit,
+    listing: &crate::marketplace::MarketListing,
+    index: usize,
+    agent_label: &str,
+) -> El {
     let listing_id = listing.id.clone();
+    let kind = if listing.is_plugin() {
+        "Plugin"
+    } else {
+        "Agent"
+    };
+    let install_hint = if listing.is_plugin() {
+        format!("→ {agent_label}")
+    } else {
+        listing.slug.clone()
+    };
     col()
         .key(format!("market-card-{index}"))
         .w_full()
@@ -120,9 +135,17 @@ fn market_listing_card(k: &Kit, listing: &crate::marketplace::MarketListing, ind
         .fill(k.c.bg_base)
         .border(1.0, k.c.border_muted)
         .child(
-            text(listing.title.clone())
-                .font(FONT_UI_SEMIBOLD)
-                .color(k.c.text_base),
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(listing.title.clone())
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
+                .child(spacer())
+                .child(text(kind).font(FONT_UI).color(k.c.text_muted)),
         )
         .child(text(listing.summary.clone()).font(FONT_UI).color(k.c.text_muted))
         .child(
@@ -139,7 +162,7 @@ fn market_listing_card(k: &Kit, listing: &crate::marketplace::MarketListing, ind
                         .key(format!("market-install-{index}")),
                 )
                 .child(spacer())
-                .child(text(listing.slug.clone()).font(FONT_UI).color(k.c.text_muted)),
+                .child(text(install_hint).font(FONT_UI).color(k.c.text_muted)),
         )
 }
 
@@ -391,9 +414,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .color(k.c.text_muted),
             )
     } else {
+        let agent_label = s
+            .agents
+            .get(s.agent_index)
+            .map(|agent| agent.label.as_str())
+            .unwrap_or("agent");
         let mut cards = col().key("market-cards").w_full().gap(8.0).grow(1.0).min_h(0.0);
         for (index, listing) in s.market_listings.iter().enumerate() {
-            cards = cards.child(market_listing_card(&k, listing, index));
+            cards = cards.child(market_listing_card(&k, listing, index, agent_label));
         }
         cards
     };
@@ -407,9 +435,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(k.c.layer_01)
         .child(text("Marketplace").font(FONT_MD).color(k.c.text_base))
         .child(
-            text("Install an agent template. Conversations and keys are not copied.")
-                .font(FONT_UI)
-                .color(k.c.text_muted),
+            text(
+                "Agents clone a template. Plugins write into .opencode/plugins on the selected agent runner workspace.",
+            )
+            .font(FONT_UI)
+            .color(k.c.text_muted),
         )
         .child(
             row()

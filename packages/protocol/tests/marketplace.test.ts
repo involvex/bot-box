@@ -17,7 +17,21 @@ describe("marketplace listing shape", () => {
     ).toBe(true);
   });
 
-  test("rejects plugins category in v0", () => {
+  test("accepts a plugin listing with files", () => {
+    expect(
+      isMarketplaceListing({
+        id: "listing_plugin_cite",
+        slug: "cite-short",
+        title: "Cite short",
+        summary: "Short citations",
+        category: "plugins",
+        files: [{ path: "index.ts", content: "export default {}" }],
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ).toBe(true);
+  });
+
+  test("rejects plugins without files", () => {
     expect(
       isMarketplaceListing({
         id: "x",
@@ -25,6 +39,20 @@ describe("marketplace listing shape", () => {
         title: "x",
         summary: "x",
         category: "plugins",
+        files: "nope",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ).toBe(false);
+  });
+
+  test("rejects unknown category", () => {
+    expect(
+      isMarketplaceListing({
+        id: "x",
+        slug: "x",
+        title: "x",
+        summary: "x",
+        category: "skills",
         instructions: "",
         defaultProviderProfileId: "profile_openai",
         createdAt: "2026-01-01T00:00:00.000Z",

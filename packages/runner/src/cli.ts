@@ -5,6 +5,7 @@ import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
 import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.ts";
 import { FileIngress, handleFileCommand } from "./files.ts";
 import { OpenCodeAskQueue, streamOpenCodeWorkspace } from "./opencode-agent.ts";
+import { handlePluginInstall } from "./plugins.ts";
 
 type RunnerConfig = {
   workerUrl: string;
@@ -104,6 +105,8 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
         last?: boolean;
         presetId?: string;
         driver?: string;
+        slug?: string;
+        files?: Array<{ path?: string; content?: string }>;
       };
       try {
         msg = JSON.parse(String(ev.data));
@@ -115,6 +118,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
       };
 
+      if (handlePluginInstall(config.workspaceRoot, msg, send)) return;
       if (await handleFileCommand(config.workspaceRoot, ingress, msg, send)) return;
 
       if (msg.kind === "chat_stream") {

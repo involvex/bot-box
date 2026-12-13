@@ -53,7 +53,7 @@
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. Only loopback and private LAN hosts are allowed.
 - Do not add an ACP or CLI adapter while the provider can use OpenAI-compatible chat or the OpenCode session API.
 - Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin has no webview slot.
-- Marketplace v0: `GET/POST /v1/marketplace/listings…` clones an agent row from a D1 template; the Rune Market tab refreshes and installs over the same loopback/LAN worker URL. Plugins, skills, review queue, and team tunnels stay Later.
+- Marketplace: `GET/POST /v1/marketplace/listings…` — agent templates clone a D1 agent row; plugin listings require `{ agentId }` and forward `plugin_install` so the runner writes `.opencode/plugins/<slug>/` in that agent workspace. Skills, review queue, and team tunnels stay Later.
 - Prompt bar is `rune_kit::TextInput` bound to `State.prompt` (`TextEdit`). Send / Return refuse an empty prompt instead of inventing a canned sentence.
 - OpenCode ask mode: permission prompts become pending queue items; Approve/Reject hits `POST /v1/queues/:id/approve|reject`, the runner replies with `once`/`reject`.
 
