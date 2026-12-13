@@ -2,7 +2,6 @@
 
 ## Now
 
-- [ ] OpenCode as full workspace agent (beyond local OpenAI gateway)
 - [ ] Wire Rune client to live `/v1/chat/stream` (SSE)
 
 ## Later
@@ -12,6 +11,8 @@
 - [ ] Marketplace / team tunnels (OpenBot-parity extras)
 - [ ] Raise the 1 MiB file cap with streamed frames or R2 for cloud-only agents
 - [ ] Share file byte transfer: free announcement draft in SHARE.md
+- [ ] Reply to OpenCode permission prompts from the queue when approval mode is ask
+- [ ] Share OpenCode workspace agent: free announcement draft in SHARE.md
 
 ## Done
 
@@ -22,3 +23,4 @@
 - [x] Edges: `apps/web` pairing/health, `apps/cli`, Android manifest check, `cargo xtask android --abi arm64-v8a` (build only)
 - [x] Pin `packageManager` to Bun 1.5.0 (+ matching `bun-types` canary)
 - [x] File byte transfer (not only metadata)
+- [x] OpenCode as full workspace agent (beyond local OpenAI gateway)

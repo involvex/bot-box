@@ -2,6 +2,9 @@
 
 export type RouteMode = "cloud" | "runner";
 
+/** openai-compatible is chat completions. opencode-workspace uses the session API. */
+export type ProviderDriver = "openai-compatible" | "opencode-workspace";
+
 export type ProviderPresetId =
   | "openai"
   | "kilo"
@@ -21,6 +24,7 @@ export type ProviderPreset = {
   secretName: string;
   /** Preferred execution route for this preset. */
   preferredRoute: RouteMode;
+  driver: ProviderDriver;
 };
 
 export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
@@ -31,6 +35,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     defaultModel: "gpt-4.1",
     secretName: "OPENAI_API_KEY",
     preferredRoute: "cloud",
+    driver: "openai-compatible",
   },
   {
     id: "kilo",
@@ -39,6 +44,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     defaultModel: "anthropic/claude-sonnet-4.6",
     secretName: "KILO_API_KEY",
     preferredRoute: "cloud",
+    driver: "openai-compatible",
   },
   {
     id: "gemini",
@@ -48,6 +54,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     defaultModel: "gemini-2.5-flash",
     secretName: "GEMINI_API_KEY",
     preferredRoute: "cloud",
+    driver: "openai-compatible",
   },
   {
     id: "xai",
@@ -56,14 +63,16 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     defaultModel: "grok-4",
     secretName: "XAI_API_KEY",
     preferredRoute: "cloud",
+    driver: "openai-compatible",
   },
   {
     id: "opencode-local",
-    label: "OpenCode (local gateway)",
+    label: "OpenCode (workspace agent)",
     baseUrl: "http://127.0.0.1:4096/v1",
     defaultModel: "",
     secretName: "OPENCODE_SERVER_PASSWORD",
     preferredRoute: "runner",
+    driver: "opencode-workspace",
   },
   {
     id: "custom",
@@ -72,6 +81,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     defaultModel: "",
     secretName: "",
     preferredRoute: "cloud",
+    driver: "openai-compatible",
   },
 ] as const;
 
