@@ -18,3 +18,6 @@ rune-kit = { workspace = true }
 rune-theme-opencode = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+wry = "0.53"

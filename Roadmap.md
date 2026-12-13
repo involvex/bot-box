@@ -5,8 +5,8 @@
 ## Later
 
 - [ ] ACP adapter when a provider cannot use OpenAI-compatible chat, OpenCode session API, or cli-process
-- [ ] Embedded browser when this Rune pin grows a webview slot
 - [ ] R2 blob store for cloud-only agents (no runner workspace)
+- [ ] Share embedded Pair browser: free announcement draft in SHARE.md
 - [ ] Share operator CLI + cli-process provider: free announcement draft in SHARE.md
 - [ ] Share 32 MiB streamed file frames: free announcement draft in SHARE.md
 - [ ] Share team tunnels: free announcement draft in SHARE.md
@@ -44,3 +44,4 @@
 - [x] Raise file cap to 32 MiB with streamed `file_put_chunk` frames (runner still holds bytes; no R2 yet)
 - [x] Operator `botbox` CLI: `--json` / `--team` for health, teams, files, market, queue, chat, msg
 - [x] CLI process provider adapter: `cli-local` preset + runner `BOTBOX_CLI_PROVIDER` (ACP still Later)
+- [x] Embedded Pair browser: Windows `NativeView` + wry loads `apps/web` (`BOTBOX_PAIRING_URL`); other platforms show fallback
