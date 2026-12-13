@@ -180,9 +180,7 @@ async function main() {
     runnerId?: string;
   }>(`/v1/teams/${encodeURIComponent(TEAM_ID)}`);
 
-  log(
-    `runner connected (runnerId=${team.runnerId ?? "?"}, status=${team.runnerStatus})`,
-  );
+  log(`runner connected (runnerId=${team.runnerId ?? "?"}, status=${team.runnerStatus})`);
 
   const put = await fetchJson<{
     ok?: boolean;

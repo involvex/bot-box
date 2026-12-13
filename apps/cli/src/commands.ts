@@ -283,7 +283,9 @@ async function filesCommand(
       return 0;
     }
     default:
-      printer.err("usage: botbox files list|cat|put|pull  (put --data/--file; --sync for workspace RPC)");
+      printer.err(
+        "usage: botbox files list|cat|put|pull  (put --data/--file; --sync for workspace RPC)",
+      );
       return 2;
   }
 }
