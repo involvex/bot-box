@@ -114,8 +114,9 @@ fn resolve(state: &mut State, task_id: String, action: &'static str) {
         "rejected"
     }
     .to_string();
+    let body = format!(r#"{{"teamId":"{}"}}"#, state.team_id);
     std::thread::spawn(move || {
-        match http_json(&endpoint, "POST", &path, Some(b"{}")) {
+        match http_json(&endpoint, "POST", &path, Some(body.as_bytes())) {
             Ok(_) => note(QueueNote::Settled {
                 task_id,
                 status: expected,

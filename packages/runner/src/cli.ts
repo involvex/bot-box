@@ -11,6 +11,8 @@ import { handleSkillInstall } from "./skills.ts";
 type RunnerConfig = {
   workerUrl: string;
   token: string;
+  teamId: string;
+  runnerId: string;
   workspaceRoot: string;
   localBaseUrl: string;
   localApiKey?: string;
@@ -21,6 +23,8 @@ function loadConfig(): RunnerConfig {
   return {
     workerUrl: process.env.BOTBOX_WORKER_URL ?? "http://127.0.0.1:8787",
     token: process.env.BOTBOX_RUNNER_TOKEN ?? "",
+    teamId: process.env.BOTBOX_TEAM_ID ?? "global",
+    runnerId: process.env.BOTBOX_RUNNER_ID ?? "runner_default",
     workspaceRoot: process.env.BOTBOX_WORKSPACE_ROOT ?? join(process.cwd(), ".botbox-workspaces"),
     localBaseUrl: process.env.BOTBOX_LOCAL_BASE_URL ?? "http://127.0.0.1:4096/v1",
     localApiKey: process.env.OPENCODE_SERVER_PASSWORD,
@@ -28,10 +32,11 @@ function loadConfig(): RunnerConfig {
   };
 }
 
-function wsUrl(httpUrl: string): string {
+function wsUrl(httpUrl: string, teamId: string): string {
   const u = new URL(httpUrl);
   u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
   u.pathname = "/v1/runner/ws";
+  u.searchParams.set("team", teamId);
   return u.toString();
 }
 
@@ -41,6 +46,7 @@ async function main() {
   const queue = new TaskQueue(config.approvalMode);
 
   console.log(`[botbox-runner] workspace root: ${config.workspaceRoot}`);
+  console.log(`[botbox-runner] team: ${config.teamId}`);
   console.log(`[botbox-runner] connecting to ${config.workerUrl}`);
   console.log(`[botbox-runner] approval mode: ${config.approvalMode}`);
 
@@ -64,20 +70,24 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
   const ingress = new FileIngress();
   const openCodeSessions = new Map<string, string>();
   const askQueue = new OpenCodeAskQueue();
-  const ws = new WebSocket(wsUrl(config.workerUrl), {
-    headers: config.token ? { authorization: `Bearer ${config.token}` } : {},
-  });
+  const headers: Record<string, string> = {
+    "x-botbox-runner-id": config.runnerId,
+  };
+  if (config.token) {
+    headers.authorization = `Bearer ${config.token}`;
+  }
+  const ws = new WebSocket(wsUrl(config.workerUrl, config.teamId), { headers });
 
   await new Promise<void>((resolve, reject) => {
     ws.addEventListener("open", () => resolve(), { once: true });
     ws.addEventListener("error", (ev) => reject(ev), { once: true });
   });
 
-  console.log("[botbox-runner] connected");
+  console.log(`[botbox-runner] connected to team ${config.teamId}`);
   ws.send(
     JSON.stringify({
       type: "runner_status",
-      runnerId: "runner_default",
+      runnerId: config.runnerId,
       status: "connected",
       detail: "ready",
     } satisfies BotBoxEvent),

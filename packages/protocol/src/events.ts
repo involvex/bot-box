@@ -112,6 +112,8 @@ export type ChatStreamRequest = {
   messages: ChatMessage[];
   /** Optional model override for this turn. */
   model?: string;
+  /** SessionHub / runner team (default `global`). */
+  teamId?: string;
 };
 
 export type PairingChallenge = {

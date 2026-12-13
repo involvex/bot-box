@@ -74,10 +74,8 @@ export class SessionHub implements DurableObject {
   }
 
   private acceptRunner(request: Request): Response {
-    const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-    if (this.env.RUNNER_TOKEN && token !== this.env.RUNNER_TOKEN) {
-      return new Response("unauthorized", { status: 401 });
-    }
+    // Join-token auth is enforced on the Worker `/v1/runner/ws` edge before upgrade.
+    const runnerId = request.headers.get("x-botbox-runner-id")?.trim() || "runner_default";
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     server.accept();
@@ -89,6 +87,7 @@ export class SessionHub implements DurableObject {
       }
     }
     this.runner = server;
+    this.runnerId = runnerId;
     this.broadcast({
       type: "runner_status",
       runnerId: this.runnerId,
