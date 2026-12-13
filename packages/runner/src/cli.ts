@@ -5,7 +5,7 @@ import type { BotBoxEvent, ChatMessage } from "@botbox/protocol";
 import { AcpAskQueue, streamAcpProcess } from "./acp.ts";
 import { streamCliProcess } from "./cli-provider.ts";
 import { streamLocalCompatible, TaskQueue, workspaceForAgent } from "./executor.ts";
-import { FileIngress, handleFileCommand } from "./files.ts";
+import { FileIngress, handleFileCommand, handleFileRpc } from "./files.ts";
 import { OpenCodeAskQueue, streamOpenCodeWorkspace } from "./opencode-agent.ts";
 import { handlePluginInstall } from "./plugins.ts";
 import { handleSkillInstall } from "./skills.ts";
@@ -109,6 +109,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
     ws.addEventListener("message", async (ev) => {
       let msg: {
         kind?: string;
+        requestId?: string;
         sessionId?: string;
         agentId?: string;
         model?: string;
@@ -120,6 +121,7 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
         detail?: string;
         fileId?: string;
         name?: string;
+        prefix?: string;
         owner?: string;
         index?: number;
         dataBase64?: string;
@@ -138,6 +140,14 @@ async function connectOnce(config: RunnerConfig, queue: TaskQueue) {
       const send = (event: BotBoxEvent) => {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
       };
+
+      const rpc = handleFileRpc(config.workspaceRoot, msg);
+      if (rpc && typeof msg.requestId === "string" && msg.requestId.trim()) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "rpc_result", requestId: msg.requestId, ...rpc }));
+        }
+        return;
+      }
 
       if (handlePluginInstall(config.workspaceRoot, msg, send)) return;
       if (handleSkillInstall(config.workspaceRoot, msg, send)) return;

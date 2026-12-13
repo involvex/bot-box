@@ -21,7 +21,7 @@ Commands:
   pair-complete <code>
   runner-status
   teams list|create|get <id>|rotate <id>
-  files list|put|pull
+  files list [--agent ID] [--prefix PATH]|cat|put|pull
   market list|get <id>|install <id>|submit|submissions|approve <id>|reject <id>
   queue create|approve <taskId>|reject <taskId>
   chat --agent <id> --provider <profileId> --message <text>
@@ -201,7 +201,31 @@ async function filesCommand(
 ): Promise<number> {
   switch (sub) {
     case "list": {
+      const agentId = optString(options, "agent");
+      if (agentId) {
+        const prefix = optString(options, "prefix") ?? "";
+        const q = new URLSearchParams({
+          agentId,
+          teamId: flags.team,
+        });
+        if (prefix) q.set("prefix", prefix);
+        const { data } = await api(client, "GET", `/v1/workspace/files?${q}`);
+        print(flags, printer, data);
+        return 0;
+      }
       const { data } = await api(client, "GET", "/v1/files");
+      print(flags, printer, data);
+      return 0;
+    }
+    case "cat": {
+      const agentId = requireOpt(options, "agent", "agent");
+      const name = requireOpt(options, "name", "name");
+      const q = new URLSearchParams({
+        agentId,
+        name,
+        teamId: flags.team,
+      });
+      const { data } = await api(client, "GET", `/v1/workspace/files/content?${q}`);
       print(flags, printer, data);
       return 0;
     }
@@ -240,7 +264,7 @@ async function filesCommand(
       return 0;
     }
     default:
-      printer.err("usage: botbox files list|put|pull");
+      printer.err("usage: botbox files list|cat|put|pull");
       return 2;
   }
 }

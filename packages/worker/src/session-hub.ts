@@ -14,11 +14,18 @@ export type Env = {
 
 type ClientSocket = WebSocket;
 
+type PendingRpc = {
+  resolve: (value: Record<string, unknown>) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
 /** Live fan-out for client SSE/WS and the outbound runner socket. */
 export class SessionHub implements DurableObject {
   private clients = new Set<ClientSocket>();
   private runner: ClientSocket | null = null;
   private runnerId = "runner_default";
+  private pendingRpc = new Map<string, PendingRpc>();
 
   constructor(
     private readonly state: DurableObjectState,
@@ -60,7 +67,50 @@ export class SessionHub implements DurableObject {
       for (const frame of frames) this.runner.send(frame);
       return Response.json({ ok: true });
     }
+    if (url.pathname === "/runner/rpc" && request.method === "POST") {
+      return this.runnerRpc(request);
+    }
     return new Response("not found", { status: 404 });
+  }
+
+  private async runnerRpc(request: Request): Promise<Response> {
+    if (!this.runner) {
+      return Response.json({ error: "runner_disconnected" }, { status: 503 });
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return Response.json({ error: "invalid_json" }, { status: 400 });
+    }
+    if (!body.kind || typeof body.kind !== "string") {
+      return Response.json({ error: "kind_required" }, { status: 400 });
+    }
+    const requestId = crypto.randomUUID();
+    const frame = JSON.stringify({ ...body, requestId });
+    if (frame.length > 900_000) {
+      return Response.json({ error: "frame_too_large" }, { status: 400 });
+    }
+
+    const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingRpc.delete(requestId);
+        reject(new Error("rpc_timeout"));
+      }, 15_000);
+      this.pendingRpc.set(requestId, { resolve, reject, timer });
+      try {
+        this.runner!.send(frame);
+      } catch (err) {
+        clearTimeout(timer);
+        this.pendingRpc.delete(requestId);
+        reject(err instanceof Error ? err : new Error("runner_send_failed"));
+      }
+    }).catch((err: Error) => ({ ok: false, error: err.message }));
+
+    if (result.error === "rpc_timeout" || result.error === "runner_send_failed") {
+      return Response.json({ error: "runner_unavailable" }, { status: 503 });
+    }
+    return Response.json(result);
   }
 
   private acceptClient(request: Request): Response {
@@ -95,7 +145,17 @@ export class SessionHub implements DurableObject {
     });
     server.addEventListener("message", (ev) => {
       try {
-        const event = JSON.parse(String(ev.data)) as BotBoxEvent;
+        const raw = JSON.parse(String(ev.data)) as Record<string, unknown>;
+        if (raw.type === "rpc_result" && typeof raw.requestId === "string") {
+          const pending = this.pendingRpc.get(raw.requestId);
+          if (pending) {
+            clearTimeout(pending.timer);
+            this.pendingRpc.delete(raw.requestId);
+            pending.resolve(raw);
+          }
+          return;
+        }
+        const event = raw as BotBoxEvent;
         if (event.type === "file_meta") {
           this.state.waitUntil(persistFileMeta(this.env.DB, event).catch(() => {}));
         }
@@ -106,6 +166,11 @@ export class SessionHub implements DurableObject {
     });
     server.addEventListener("close", () => {
       if (this.runner === server) this.runner = null;
+      for (const [id, pending] of this.pendingRpc) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error("runner_disconnected"));
+        this.pendingRpc.delete(id);
+      }
       this.broadcast({
         type: "runner_status",
         runnerId: this.runnerId,

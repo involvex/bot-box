@@ -8,7 +8,14 @@ import {
   type BotBoxEvent,
   type FileChunkEvent,
 } from "@botbox/protocol";
-import { FileIngress, handleFileCommand, workspaceFilePath } from "../src/files.ts";
+import {
+  FileIngress,
+  handleFileCommand,
+  handleFileRpc,
+  listWorkspaceEntries,
+  writeWorkspaceBytes,
+  workspaceFilePath,
+} from "../src/files.ts";
 
 function chunkEvents(events: BotBoxEvent[]): FileChunkEvent[] {
   return events.filter((event): event is FileChunkEvent => event.type === "file_chunk");
@@ -79,6 +86,40 @@ describe("workspace files", () => {
     try {
       expect(() => workspaceFilePath(root, "agent_1", "../secret")).toThrow("invalid file name");
       expect(() => workspaceFilePath(root, "../agent", "notes.md")).toThrow("invalid agent id");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("lists workspace entries and reads a text preview via RPC", () => {
+    const root = tempRoot();
+    try {
+      writeWorkspaceBytes(root, "agent_1", "hello.txt", new TextEncoder().encode("hi there"));
+      writeWorkspaceBytes(root, "agent_1", "nested/a.md", new TextEncoder().encode("# a"));
+      const top = listWorkspaceEntries(root, "agent_1");
+      expect(top.map((row) => row.name).sort()).toEqual(["hello.txt", "nested"]);
+      expect(top.find((row) => row.name === "nested")?.kind).toBe("dir");
+      const nested = listWorkspaceEntries(root, "agent_1", "nested");
+      expect(nested).toEqual([{ name: "nested/a.md", size: 3, kind: "file" }]);
+      expect(handleFileRpc(root, { kind: "file_list", agentId: "agent_1" })).toEqual({
+        ok: true,
+        items: top,
+      });
+      expect(
+        handleFileRpc(root, { kind: "file_read", agentId: "agent_1", name: "hello.txt" }),
+      ).toEqual({
+        ok: true,
+        name: "hello.txt",
+        size: 8,
+        text: "hi there",
+        truncated: false,
+      });
+      expect(
+        handleFileRpc(root, { kind: "file_list", agentId: "agent_1", prefix: "../x" }),
+      ).toEqual({
+        ok: false,
+        error: "invalid file name",
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

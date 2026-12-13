@@ -643,6 +643,89 @@ export default {
       return json({ ok: true }, { status: 202 });
     }
 
+    if (path === "/v1/workspace/files" && request.method === "GET") {
+      let teamId: string;
+      let agentId: string;
+      let prefix = "";
+      try {
+        teamId = resolveTeamId(url.searchParams.get("teamId") ?? url.searchParams.get("team"));
+        agentId = assertAgentId(url.searchParams.get("agentId") ?? "");
+        prefix = (url.searchParams.get("prefix") ?? "").trim();
+        if (prefix) assertWorkspaceRelative(prefix);
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "invalid_request" },
+          { status: 400 },
+        );
+      }
+      try {
+        const rpc = await hubStub(env, teamId).fetch("https://hub/runner/rpc", {
+          method: "POST",
+          body: JSON.stringify({ kind: "file_list", agentId, prefix }),
+        });
+        const body = (await rpc.json()) as {
+          ok?: boolean;
+          items?: unknown;
+          error?: string;
+        };
+        if (!rpc.ok) {
+          return json({ error: body.error ?? "runner_unavailable" }, { status: rpc.status });
+        }
+        if (body.ok === false) {
+          return json({ error: body.error ?? "file rejected" }, { status: 400 });
+        }
+        return json({ items: body.items ?? [], agentId, prefix, teamId });
+      } catch {
+        return json({ error: "runner_unavailable" }, { status: 503 });
+      }
+    }
+
+    if (path === "/v1/workspace/files/content" && request.method === "GET") {
+      let teamId: string;
+      let agentId: string;
+      let name: string;
+      try {
+        teamId = resolveTeamId(url.searchParams.get("teamId") ?? url.searchParams.get("team"));
+        agentId = assertAgentId(url.searchParams.get("agentId") ?? "");
+        name = assertWorkspaceRelative(url.searchParams.get("name") ?? "");
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "invalid_request" },
+          { status: 400 },
+        );
+      }
+      try {
+        const rpc = await hubStub(env, teamId).fetch("https://hub/runner/rpc", {
+          method: "POST",
+          body: JSON.stringify({ kind: "file_read", agentId, name }),
+        });
+        const body = (await rpc.json()) as {
+          ok?: boolean;
+          name?: string;
+          size?: number;
+          text?: string;
+          truncated?: boolean;
+          error?: string;
+        };
+        if (!rpc.ok) {
+          return json({ error: body.error ?? "runner_unavailable" }, { status: rpc.status });
+        }
+        if (body.ok === false) {
+          return json({ error: body.error ?? "file rejected" }, { status: 400 });
+        }
+        return json({
+          agentId,
+          teamId,
+          name: body.name ?? name,
+          size: body.size ?? 0,
+          text: body.text ?? "",
+          truncated: body.truncated === true,
+        });
+      } catch {
+        return json({ error: "runner_unavailable" }, { status: 503 });
+      }
+    }
+
     if (path === "/v1/files" && request.method === "GET") {
       try {
         const { results } = await env.DB.prepare(

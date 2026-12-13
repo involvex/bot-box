@@ -87,6 +87,9 @@ fn screen_nav_item(k: &Kit, label: &str, key: &str, selected: bool, screen: usiz
             if screen == 1 {
                 crate::marketplace::refresh(s);
             }
+            if screen == 3 {
+                crate::files::refresh(s);
+            }
         })
         .child(
             el()
@@ -674,9 +677,135 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(review_queue)
         .child(market_cards);
 
+    let files_pane = {
+        let agent_label = s
+            .agents
+            .get(s.agent_index)
+            .map(|agent| agent.label.clone())
+            .unwrap_or_else(|| "agent".into());
+        let location = if s.files_prefix.is_empty() {
+            format!("{agent_label}/")
+        } else {
+            format!("{agent_label}/{}/", s.files_prefix)
+        };
+        let mut rows = col().key("files-list").w_full().gap(6.0).min_h(0.0);
+        if s.files_entries.is_empty() {
+            rows = rows.child(
+                text("No files in this folder (or runner offline).")
+                    .font(FONT_UI)
+                    .color(k.c.text_muted),
+            );
+        } else {
+            for (index, entry) in s.files_entries.iter().enumerate() {
+                let name = entry.name.clone();
+                let is_dir = entry.is_dir();
+                let label = entry.line();
+                let action = if is_dir { "Open" } else { "Pull" };
+                rows = rows.child(
+                    row()
+                        .key(format!("file-row-{index}"))
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .padding(8.0)
+                        .radius(RADIUS)
+                        .fill(k.c.layer_01)
+                        .border(1.0, k.c.border_muted)
+                        .child(
+                            text(label)
+                                .font(FONT_UI)
+                                .color(k.c.text_base)
+                                .grow(1.0),
+                        )
+                        .child(
+                            Button::new(action)
+                                .on_press(move |st: &mut State| {
+                                    if is_dir {
+                                        crate::files::open_dir(st, name.clone());
+                                    } else {
+                                        crate::files::pull(st, name.clone());
+                                    }
+                                })
+                                .build(&k)
+                                .key(format!("file-open-{index}")),
+                        ),
+                );
+            }
+        }
+        let preview_title = if s.files_preview_name.is_empty() {
+            "Preview".into()
+        } else {
+            s.files_preview_name.clone()
+        };
+        let preview_body = if s.files_preview.is_empty() {
+            "Pull a file to preview UTF-8 text (up to 64 KiB).".into()
+        } else {
+            s.files_preview.clone()
+        };
+        let preview = col()
+            .w_full()
+            .gap(4.0)
+            .child(text(preview_title).font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+            .child(text(preview_body).font(FONT_UI).color(k.c.text_muted));
+        col()
+            .key("files")
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(0.0)
+            .padding(16.0)
+            .gap(12.0)
+            .child(text("Files").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+            .child(
+                text(
+                    "Browse the selected agent workspace on the connected runner. Bytes stay local — no R2.",
+                )
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .child(
+                        Button::new("Refresh")
+                            .on_press(|st: &mut State| crate::files::refresh(st))
+                            .build(&k)
+                            .key("files-refresh"),
+                    )
+                    .child(
+                        Button::new("Up")
+                            .on_press(|st: &mut State| crate::files::open_parent(st))
+                            .build(&k)
+                            .key("files-up"),
+                    )
+                    .child(spacer())
+                    .child(text(location).font(FONT_UI).color(k.c.text_muted))
+                    .child(
+                        text(s.files_status.clone())
+                            .font(FONT_UI)
+                            .color(k.c.text_muted)
+                            .key("files-status"),
+                    ),
+            )
+            .child(rows)
+            .child(
+                col()
+                    .key("files-preview")
+                    .w_full()
+                    .gap(4.0)
+                    .padding(8.0)
+                    .radius(RADIUS)
+                    .fill(k.c.layer_01)
+                    .border(1.0, k.c.border_muted)
+                    .child(preview),
+            )
+    };
+
     let main_pane = match s.screen {
         1 => market_pane,
         2 => crate::pairing_browser::pair_pane(&k, s),
+        3 => files_pane,
         _ => chat_pane,
     };
 
@@ -826,6 +955,34 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                                 k.c.text_base
                             }),
                     ),
+            )
+            .child(
+                row()
+                    .key("nav-files")
+                    .h(28.0)
+                    .px(10.0)
+                    .center_y()
+                    .radius(RADIUS)
+                    .fill(if s.screen == 3 {
+                        k.c.bg_accent
+                    } else {
+                        k.c.layer_01
+                    })
+                    .border(1.0, k.c.border_muted)
+                    .motion(SPRING)
+                    .on_press(|st: &mut State| {
+                        st.screen = 3;
+                        crate::files::refresh(st);
+                    })
+                    .child(
+                        text("Files")
+                            .font(FONT_UI)
+                            .color(if s.screen == 3 {
+                                k.c.text_inverse
+                            } else {
+                                k.c.text_base
+                            }),
+                    ),
             );
         col()
             .key("body")
@@ -859,7 +1016,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(text("Views").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
             .child(screen_nav_item(&k, "Chat", "nav-chat", s.screen == 0, 0))
             .child(screen_nav_item(&k, "Market", "nav-market", s.screen == 1, 1))
-            .child(screen_nav_item(&k, "Pair", "nav-pair", s.screen == 2, 2));
+            .child(screen_nav_item(&k, "Pair", "nav-pair", s.screen == 2, 2))
+            .child(screen_nav_item(&k, "Files", "nav-files", s.screen == 3, 3));
         row()
             .key("body")
             .w_full()

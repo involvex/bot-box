@@ -4,7 +4,7 @@
 
 ## Later
 
-- [ ] Shell file browser (list/pull runner workspace files; no R2)
+- [ ] Share shell file browser: free announcement draft in SHARE.md
 - [ ] Share local hybrid smoke: free announcement draft in SHARE.md
 - [ ] Share Non-Windows Pair open-in-browser: free announcement draft in SHARE.md
 - [ ] Share ACP adapter: free announcement draft in SHARE.md
@@ -54,3 +54,4 @@
 - [x] ACP adapter: `acp-local` preset + runner `BOTBOX_ACP_PROVIDER` (stdio JSON-RPC); stable Android debug keystore + `bun run build:force`
 - [x] Non-Windows Pair tab: Open in browser (`Tx::open_url`) + Android loopback hint
 - [x] Local hybrid smoke script (worker + runner + health)
+- [x] Shell file browser (list/pull runner workspace files; no R2)
