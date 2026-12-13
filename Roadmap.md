@@ -4,7 +4,7 @@
 
 ## Later
 
-- [ ] Additional ACP/CLI adapters only when the compatible path is insufficient
+- [ ] ACP or CLI adapter when a provider cannot use OpenAI-compatible chat or the OpenCode session API
 - [ ] Embedded browser / richer desktop chrome
 - [ ] Marketplace / team tunnels (OpenBot-parity extras)
 - [ ] Raise the 1 MiB file cap with streamed frames or R2 for cloud-only agents
@@ -25,3 +25,4 @@
 - [x] File byte transfer (not only metadata)
 - [x] OpenCode as full workspace agent (beyond local OpenAI gateway)
 - [x] Wire Rune client to live `/v1/chat/stream` (SSE)
+- [x] ACP/CLI adapters: not added; chat completions and the OpenCode session API cover the current presets
