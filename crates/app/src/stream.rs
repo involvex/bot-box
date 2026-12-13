@@ -2,8 +2,9 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rune::{Tx, Waker};
 
@@ -11,6 +12,8 @@ use crate::protocol::BotBoxEvent;
 use crate::{ChatTurn, State};
 
 pub const CHAT_HISTORY_LIMIT: usize = 40;
+
+static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
 
 struct Inbox {
     notes: Vec<LiveNote>,
@@ -174,12 +177,30 @@ pub fn select_agent(state: &mut State, index: usize) {
     }
     state.agent_index = index;
     state.screen = 0;
+    // Agent switch resumes that agent's default session (`ses_{agentId}`).
+    state.session_id.clear();
     sync_session_id(state);
     state.chat_history.clear();
     state.turn_assistant.clear();
     state.stream.clear();
     state.streaming = false;
     resume_session(state);
+}
+
+/// Start a blank chat: mint a fresh `sessionId` and clear the in-memory stream.
+/// Stored turns for the previous session stay in D1 and remain resumable.
+pub fn new_chat(state: &mut State) {
+    let agent_id = state
+        .agents
+        .get(state.agent_index)
+        .map(|agent| agent.id.as_str())
+        .unwrap_or("agent_1");
+    state.session_id = mint_session_id(agent_id);
+    state.chat_history.clear();
+    state.turn_assistant.clear();
+    state.stream.clear();
+    state.streaming = false;
+    state.screen = 0;
 }
 
 pub fn resume_session(state: &mut State) {
@@ -274,7 +295,24 @@ fn sync_session_id(state: &mut State) {
         .get(state.agent_index)
         .map(|agent| agent.id.as_str())
         .unwrap_or("agent_1");
+    if session_belongs_to_agent(&state.session_id, agent_id) {
+        return;
+    }
     state.session_id = format!("ses_{agent_id}");
+}
+
+fn session_belongs_to_agent(session_id: &str, agent_id: &str) -> bool {
+    let prefix = format!("ses_{agent_id}");
+    session_id == prefix || session_id.starts_with(&format!("{prefix}_"))
+}
+
+fn mint_session_id(agent_id: &str) -> String {
+    let seq = SESSION_SEQ.fetch_add(1, Ordering::Relaxed);
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("ses_{agent_id}_{ms}_{seq}")
 }
 
 fn trim_chat_history(state: &mut State) {
@@ -879,5 +917,69 @@ mod tests {
         assert_eq!(state.chat_history[1].role, "assistant");
         assert_eq!(state.chat_history[1].content, "Yo");
         assert!(state.turn_assistant.is_empty());
+    }
+
+    #[test]
+    fn new_chat_mints_fresh_session_and_clears_memory() {
+        let mut state = State::default();
+        let previous = state.session_id.clone();
+        state.stream = "You: hi\nhello\n".into();
+        state.chat_history = vec![
+            ChatTurn {
+                role: "user".into(),
+                content: "hi".into(),
+            },
+            ChatTurn {
+                role: "assistant".into(),
+                content: "hello".into(),
+            },
+        ];
+        state.turn_assistant = "partial".into();
+        state.streaming = true;
+
+        new_chat(&mut state);
+
+        assert!(state.stream.is_empty());
+        assert!(state.chat_history.is_empty());
+        assert!(state.turn_assistant.is_empty());
+        assert!(!state.streaming);
+        assert_ne!(state.session_id, previous);
+        assert!(session_belongs_to_agent(&state.session_id, "agent_1"));
+        assert!(state.session_id.starts_with("ses_agent_1_"));
+
+        // Sync must keep the new-chat id so the next send does not revive the old session.
+        sync_session_id(&mut state);
+        assert!(state.session_id.starts_with("ses_agent_1_"));
+        assert_ne!(state.session_id, previous);
+
+        #[derive(Deserialize)]
+        struct MessageProbe {
+            role: String,
+            content: String,
+        }
+        #[derive(Deserialize)]
+        struct RequestProbe {
+            #[serde(rename = "sessionId")]
+            session_id: String,
+            messages: Vec<MessageProbe>,
+        }
+        let raw = chat_request_json(&state, "fresh");
+        let probe: RequestProbe = serde_json::from_str(&raw).unwrap();
+        assert_eq!(probe.session_id, state.session_id);
+        assert_eq!(probe.messages.len(), 1);
+        assert_eq!(probe.messages[0].role, "user");
+        assert_eq!(probe.messages[0].content, "fresh");
+    }
+
+    #[test]
+    fn select_agent_returns_to_default_session_id() {
+        let mut state = State::default();
+        // Invalid URL so resume_session returns before spawning a network thread.
+        state.worker_url = "http://example.com".into();
+        new_chat(&mut state);
+        assert!(state.session_id.starts_with("ses_agent_1_"));
+
+        select_agent(&mut state, 0);
+        assert_eq!(state.session_id, "ses_agent_1");
     }
 }

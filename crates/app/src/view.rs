@@ -311,6 +311,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     .build(&k)
     .key("queue-toggle");
 
+    let new_chat = Button::new(if compact { "New" } else { "New chat" })
+        .on_press(|s: &mut State| crate::stream::new_chat(s))
+        .build(&k)
+        .key("new-chat");
+
     let send = row()
         .key("send")
         .h(28.0)
@@ -351,6 +356,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 row()
                     .w_full()
                     .gap(8.0)
+                    .child(new_chat)
                     .child(queue_toggle)
                     .child(spacer())
                     .child(send),
@@ -370,6 +376,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(spacer())
             .child(team_strip)
             .child(runner_badge)
+            .child(new_chat)
             .child(queue_toggle)
             .child(send)
     };
