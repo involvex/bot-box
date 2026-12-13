@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
 fn main() {
-    rune::run(app::desktop_spec());
+    rune::App::new(bot_box::desktop_spec())
+        .titlebar(rune::Titlebar::new(bot_box::TITLEBAR_H))
+        .run();
 }

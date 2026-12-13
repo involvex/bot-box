@@ -72,6 +72,7 @@ xtask/
 ## Rune-UI-Regeln
 
 - Views in `crates/app/src/view.rs`: `col` / `row` / `el` / `text`, `rune_kit::root`
+- Desktop `App::titlebar` (28px). The caption band is `.window_drag()` and pads `Cx::chrome_insets` so the title stays clear of traffic lights and caption buttons. This Rune pin has no webview.
 - `rune_theme_opencode::kit(cx.system_dark())`, nur `k.c.*`
 - Springs: Bounce `0.0`
 - `Cx::safe_area()` und `bottom.max(cx.keyboard_inset())`

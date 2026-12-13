@@ -7,6 +7,7 @@ mod view;
 use rune::AppSpec;
 
 pub use view::view;
+pub use view::TITLEBAR_H;
 
 pub const TITLE: &str = "Bot Box";
 
@@ -124,6 +125,34 @@ mod tests {
         assert!(rt.find("agent-strip").is_some());
         assert!(rt.find("content").is_some());
         assert!(rt.find("toolbar").is_some());
+    }
+
+    #[test]
+    fn caption_band_clears_window_controls() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        let mut insets = rune::ChromeInsets::default();
+        insets.leading = 72.0;
+        insets.trailing = 138.0;
+        insets.height = TITLEBAR_H;
+        rt.set_chrome_insets(insets);
+        rt.frame(0.0);
+        let (band, _) = rt.presented("titlebar").expect("titlebar");
+        assert!((band[3] - band[1] - TITLEBAR_H).abs() < 0.5);
+        let (label, _) = rt.presented("titlebar-label").expect("titlebar-label");
+        assert!(
+            label[0] >= insets.leading + 12.0 - 0.5,
+            "title sits clear of the leading controls"
+        );
+        let right = 1100.0 - insets.trailing - 12.0;
+        assert!(
+            label[2] <= right + 0.5,
+            "title sits clear of the trailing controls"
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@ use rune_kit::{Button, Kit};
 
 use crate::State;
 
-const TITLEBAR_H: f32 = 28.0;
+pub const TITLEBAR_H: f32 = 28.0;
 const TOOLBAR_H: f32 = 50.0;
 const SIDEBAR_W: f32 = 200.0;
 const COMPACT_W: f32 = 700.0;
@@ -91,12 +91,38 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
     let bottom_pad = bottom.max(cx.keyboard_inset());
     let compact = cx.window_width() < COMPACT_W;
+    let chrome = cx.chrome_insets();
+    let band = if chrome.height > 0.0 {
+        chrome.height
+    } else {
+        titlebar_h()
+    };
+    if band > 0.0 {
+        cx.titlebar_height(band);
+        cx.caption_color(k.c.text_base);
+    }
 
-    let title_strip = el()
-        .key("titlebar")
-        .w_full()
-        .h(titlebar_h())
-        .fill(k.c.bg_deep);
+    let title_strip = if band > 0.0 {
+        row()
+            .key("titlebar")
+            .w_full()
+            .h(band)
+            .pl(chrome.leading + 12.0)
+            .pr(chrome.trailing + 12.0)
+            .gap(8.0)
+            .center_y()
+            .window_drag()
+            .fill(k.c.bg_deep)
+            .child(
+                text(crate::TITLE)
+                    .key("titlebar-label")
+                    .font(FONT_MD)
+                    .color(k.c.text_base),
+            )
+    } else {
+        el().key("titlebar").w_full().h(0.0)
+    };
+    let caption = band > 0.0;
 
     let runner_label = if compact {
         match s.runner_status.as_str() {
@@ -175,7 +201,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .h(28.0)
                     .gap(8.0)
                     .center_y()
-                    .child(text(crate::TITLE).font(FONT_MD).color(k.c.text_base))
+                    .children((!caption).then(|| {
+                        text(crate::TITLE).font(FONT_MD).color(k.c.text_base)
+                    }))
                     .child(spacer())
                     .child(runner_badge),
             )
@@ -196,7 +224,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(8.0)
         .center_y()
         .fill(k.c.bg_deep)
-        .child(text(crate::TITLE).font(FONT_MD).color(k.c.text_base))
+        .children((!caption).then(|| {
+            text(crate::TITLE).font(FONT_MD).color(k.c.text_base)
+        }))
         .child(spacer())
         .child(runner_badge)
         .child(queue_toggle)
