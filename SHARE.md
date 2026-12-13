@@ -4,7 +4,7 @@
 People building a self-hosted agent workspace who need to move real files between a phone client and the machine running the agent.
 
 ## Announcement
-Bot-Box can now transfer file bytes, not just file metadata. A client posts base64 chunks to the worker (48 KiB each, up to 1 MiB). The worker stores the hash and size in D1 and forwards the bytes to the self-host runner, which writes them inside that agent's workspace and refuses paths that escape it. Pulling a file sends the same `file_chunk` events back.
+Bot-Box can now transfer file bytes, not just file metadata. A client posts base64 chunks to the worker (48 KiB each, up to 32 MiB). The worker hashes the upload, stores size/hash in D1, and streams each chunk to the runner as its own `file_put_chunk` WebSocket frame so no multi-chunk mega JSON hits the wire. The runner writes bytes inside that agent's workspace and refuses paths that escape it. Pulling a file sends the same `file_chunk` events back.
 
 Repo: https://github.com/involvex/bot-box
 
@@ -104,6 +104,16 @@ Someone running Bot-Box with more than one self-host runner who wants isolated t
 
 ### Announcement
 Team tunnels are live. Create a team on the pairing page to mint a join token, point the runner at `BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`, and pick that team in the Rune toolbar. Each team gets its own SessionHub with one active runner (replace-on-connect). Chat, queue, files, and marketplace installs follow the selected team. No WebRTC in this cut.
+
+Repo: https://github.com/involvex/bot-box
+
+## 32 MiB streamed file frames
+
+### Audience
+People who hit the old 1 MiB Bot-Box file limit when moving workspace files through the worker.
+
+### Announcement
+File uploads now go up to 32 MiB. Chunks stay 48 KiB so each WebSocket frame stays under 1 MiB, and the worker forwards one `file_put_chunk` at a time instead of packing the whole file into one JSON body. Bytes still live on the runner workspace; R2 for cloud-only agents is a later cut.
 
 Repo: https://github.com/involvex/bot-box
 

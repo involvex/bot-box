@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { encodeFileTransfer } from "@botbox/protocol";
 import worker, { type Env } from "../src/index.ts";
-import { planFileUpload, runnerFramesForForward } from "../src/files.ts";
+import { filePutChunkFrames, planFileUpload, runnerFramesForForward } from "../src/files.ts";
 
 describe("planFileUpload", () => {
   test("keeps bytes and hashes them", async () => {
@@ -36,8 +36,26 @@ describe("planFileUpload", () => {
   });
 });
 
+describe("filePutChunkFrames", () => {
+  test("emits one frame per chunk under the WS size guard", async () => {
+    const encoded = await encodeFileTransfer({
+      fileId: "file_up",
+      agentId: "agent_1",
+      name: "a.bin",
+      owner: "agent_1",
+      bytes: new Uint8Array([1, 2, 3, 4]),
+      chunkBytes: 2,
+    });
+    const frames = filePutChunkFrames(encoded.meta, encoded.chunks);
+    expect(frames).toHaveLength(2);
+    expect(JSON.parse(frames[0]!).kind).toBe("file_put_chunk");
+    expect(JSON.parse(frames[1]!).last).toBe(true);
+    expect(frames.every((frame) => frame.length < 900_000)).toBe(true);
+  });
+});
+
 describe("runnerFramesForForward", () => {
-  test("splits a file put into one frame per chunk", async () => {
+  test("splits a legacy file_put into one frame per chunk", async () => {
     const encoded = await encodeFileTransfer({
       fileId: "file_up",
       agentId: "agent_1",
@@ -60,16 +78,31 @@ describe("runnerFramesForForward", () => {
     expect(JSON.parse(frames[1]!).last).toBe(true);
     expect(frames.every((frame) => frame.length < 900_000)).toBe(true);
   });
+
+  test("passes through a single file_put_chunk frame", () => {
+    const frame = JSON.stringify({
+      kind: "file_put_chunk",
+      fileId: "file_up",
+      agentId: "agent_1",
+      name: "a.bin",
+      owner: "agent_1",
+      index: 0,
+      dataBase64: "YQ==",
+      last: true,
+    });
+    expect(runnerFramesForForward(frame)).toEqual([frame]);
+  });
 });
 
 describe("POST /v1/files", () => {
-  test("forwards bytes to the runner and returns metadata", async () => {
+  test("forwards each chunk as its own frame and returns metadata", async () => {
     const encoded = await encodeFileTransfer({
       fileId: "file_http",
       agentId: "agent_1",
       name: "note.txt",
       owner: "agent_1",
       bytes: new TextEncoder().encode("hello"),
+      chunkBytes: 2,
     });
     const forwarded: string[] = [];
     const env = fakeEnv(forwarded, 200);
@@ -90,8 +123,9 @@ describe("POST /v1/files", () => {
     expect(meta.type).toBe("file_meta");
     expect(meta.size).toBe(5);
     expect(meta.sha256).toBe(encoded.meta.sha256);
-    expect(forwarded).toHaveLength(1);
-    expect(JSON.parse(forwarded[0]!).kind).toBe("file_put");
+    expect(forwarded).toHaveLength(encoded.chunks.length);
+    expect(forwarded.every((body) => JSON.parse(body).kind === "file_put_chunk")).toBe(true);
+    expect(JSON.parse(forwarded.at(-1)!).last).toBe(true);
   });
 
   test("does not claim success when the runner is down", async () => {

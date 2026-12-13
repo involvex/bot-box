@@ -4,9 +4,10 @@ import type { FileChunkEvent, FileMetaEvent } from "./events.ts";
 export const FILE_CHUNK_BYTES = 48 * 1024;
 
 /** Largest file accepted on the wire. Bytes live on the runner, not in D1. */
-export const FILE_MAX_BYTES = 1024 * 1024;
+export const FILE_MAX_BYTES = 32 * 1024 * 1024;
 
-const MAX_CHUNKS = 1024;
+/** Enough chunks for FILE_MAX_BYTES at 1-byte chunks is excessive; bound DoS with headroom. */
+const MAX_CHUNKS = Math.ceil(FILE_MAX_BYTES / FILE_CHUNK_BYTES) + 8;
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const FILE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 

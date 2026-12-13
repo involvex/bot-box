@@ -3,7 +3,7 @@ import {
   assertFileId,
   assertWorkspaceRelative,
   decodeFileChunks,
-  encodeFileTransfer,
+  sha256Hex,
   type FileChunkEvent,
   type FileMetaEvent,
 } from "@botbox/protocol";
@@ -40,6 +40,10 @@ export type FileUploadInput = {
   }>;
 };
 
+/**
+ * Validate upload chunks and build file_meta without re-encoding.
+ * Callers forward each chunk as its own `file_put_chunk` WS frame.
+ */
 export async function planFileUpload(
   input: FileUploadInput,
 ): Promise<
@@ -63,15 +67,45 @@ export async function planFileUpload(
       last: chunk.last === true,
     }));
     const bytes = decodeFileChunks(chunks);
-    const transfer = await encodeFileTransfer({ fileId, agentId, name, owner, bytes });
-    return { ok: true, meta: transfer.meta, chunks: transfer.chunks };
+    const meta: FileMetaEvent = {
+      type: "file_meta",
+      fileId,
+      agentId,
+      name,
+      size: bytes.length,
+      sha256: await sha256Hex(bytes),
+      owner,
+    };
+    return { ok: true, meta, chunks };
   } catch (err) {
     const message = err instanceof Error ? err.message : "file rejected";
     return { ok: false, status: 400, error: message };
   }
 }
 
-/** Split a runner forward body into WebSocket frames that stay under 1 MiB. */
+/** One SessionHub forward body per chunk (keeps each WS frame under 1 MiB). */
+export function filePutChunkFrames(
+  meta: Pick<FileMetaEvent, "fileId" | "agentId" | "name" | "owner">,
+  chunks: FileChunkEvent[],
+): string[] {
+  return chunks.map((chunk) =>
+    JSON.stringify({
+      kind: "file_put_chunk",
+      fileId: meta.fileId,
+      agentId: meta.agentId,
+      name: meta.name,
+      owner: meta.owner,
+      index: chunk.index,
+      dataBase64: chunk.dataBase64,
+      last: chunk.last,
+    }),
+  );
+}
+
+/**
+ * Split a legacy `file_put` forward body into per-chunk WS frames.
+ * Prefer `filePutChunkFrames` so the worker never builds one mega JSON.
+ */
 export function runnerFramesForForward(payload: string): string[] {
   let msg: {
     kind?: string;
@@ -86,17 +120,15 @@ export function runnerFramesForForward(payload: string): string[] {
   } catch {
     return [payload];
   }
+  if (msg.kind === "file_put_chunk") return [payload];
   if (msg.kind !== "file_put" || !Array.isArray(msg.chunks)) return [payload];
-  return msg.chunks.map((chunk) =>
-    JSON.stringify({
-      kind: "file_put_chunk",
-      fileId: msg.fileId,
-      agentId: msg.agentId,
-      name: msg.name,
-      owner: msg.owner,
-      index: chunk.index,
-      dataBase64: chunk.dataBase64,
-      last: chunk.last,
-    }),
+  return filePutChunkFrames(
+    {
+      fileId: msg.fileId ?? "",
+      agentId: msg.agentId ?? "",
+      name: msg.name ?? "",
+      owner: msg.owner ?? "",
+    },
+    msg.chunks,
   );
 }

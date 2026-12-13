@@ -10,7 +10,7 @@ import {
   type ProviderProfile,
   type QueueStatusEvent,
 } from "@botbox/protocol";
-import { persistFileMeta, planFileUpload, type FileUploadInput } from "./files.ts";
+import { filePutChunkFrames, persistFileMeta, planFileUpload, type FileUploadInput } from "./files.ts";
 import {
   MEMORY_LISTINGS,
   SEED_LISTINGS,
@@ -648,18 +648,14 @@ export default {
       if (!plan.ok) return json({ error: plan.error }, { status: plan.status });
       try {
         const stub = hubStub(env, teamId);
-        const forward = await stub.fetch("https://hub/runner/forward", {
-          method: "POST",
-          body: JSON.stringify({
-            kind: "file_put",
-            fileId: plan.meta.fileId,
-            agentId: plan.meta.agentId,
-            name: plan.meta.name,
-            owner: plan.meta.owner,
-            chunks: plan.chunks,
-          }),
-        });
-        if (!forward.ok) return json({ error: "runner_unavailable" }, { status: 503 });
+        // Stream one WS-sized frame per chunk; never forward a multi-chunk mega JSON.
+        for (const frame of filePutChunkFrames(plan.meta, plan.chunks)) {
+          const forward = await stub.fetch("https://hub/runner/forward", {
+            method: "POST",
+            body: frame,
+          });
+          if (!forward.ok) return json({ error: "runner_unavailable" }, { status: 503 });
+        }
         try {
           await persistFileMeta(env.DB, plan.meta);
         } catch {
