@@ -5,6 +5,7 @@ import {
   assertWorkspaceRelative,
   decodeFileChunks,
   encodeFileTransfer,
+  FILE_MAX_BYTES,
   sha256Hex,
 } from "../src/files.ts";
 import type { FileChunkEvent } from "../src/events.ts";
@@ -71,5 +72,18 @@ describe("encodeFileTransfer", () => {
       chunkBytes: 2,
     });
     expect(() => decodeFileChunks(transfer.chunks.slice(0, 1))).toThrow("missing final chunk");
+  });
+
+  test("rejects files over the 32 MiB cap", async () => {
+    expect(FILE_MAX_BYTES).toBe(32 * 1024 * 1024);
+    await expect(
+      encodeFileTransfer({
+        fileId: "file_big",
+        agentId: "agent_1",
+        name: "big.bin",
+        owner: "agent_1",
+        bytes: new Uint8Array(FILE_MAX_BYTES + 1),
+      }),
+    ).rejects.toThrow("file too large");
   });
 });

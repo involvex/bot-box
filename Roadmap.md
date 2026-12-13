@@ -6,7 +6,8 @@
 
 - [ ] ACP or CLI adapter when a provider cannot use OpenAI-compatible chat or the OpenCode session API
 - [ ] Embedded browser when this Rune pin grows a webview slot
-- [ ] Raise the 1 MiB file cap with streamed frames or R2 for cloud-only agents
+- [ ] R2 blob store for cloud-only agents (no runner workspace)
+- [ ] Share 32 MiB streamed file frames: free announcement draft in SHARE.md
 - [ ] Share team tunnels: free announcement draft in SHARE.md
 - [ ] Share file byte transfer: free announcement draft in SHARE.md
 - [ ] Share OpenCode workspace agent: free announcement draft in SHARE.md
@@ -39,3 +40,4 @@
 - [x] Marketplace skills: install writes OpenCode skill packs under `.opencode/skills/<slug>/` on the selected agent runner workspace
 - [x] Marketplace review-queue submissions: Market tab submit (agents/plugins/skills) + pending Approve/Reject that promotes into listings
 - [x] Team tunnels: per-team SessionHub + join tokens (one runner per team); web mint + Rune team strip (no WebRTC)
+- [x] Raise file cap to 32 MiB with streamed `file_put_chunk` frames (runner still holds bytes; no R2 yet)
