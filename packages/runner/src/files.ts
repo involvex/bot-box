@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   assertAgentId,
   assertFileId,
@@ -11,11 +11,22 @@ import {
   type FileChunkEvent,
 } from "@botbox/protocol";
 
+/** Max bytes returned by file_read RPC for shell preview. */
+export const FILE_PREVIEW_MAX_BYTES = 64 * 1024;
+
+export type WorkspaceEntry = {
+  name: string;
+  size: number;
+  kind: "file" | "dir";
+};
+
 export type RunnerFileMessage = {
   kind?: string;
+  requestId?: string;
   fileId?: string;
   agentId?: string;
   name?: string;
+  prefix?: string;
   owner?: string;
   index?: number;
   dataBase64?: string;
@@ -82,10 +93,28 @@ export class FileIngress {
   }
 }
 
+function assertInsideWorkspace(workspace: string, target: string): string {
+  const back = relative(workspace, target);
+  if (isAbsolute(back) || back === ".." || back.startsWith(`..${sep}`) || back.startsWith("../")) {
+    throw new Error("path escapes workspace");
+  }
+  return target;
+}
+
+export function workspaceDirPath(root: string, agentId: string, prefix = ""): string {
+  const id = assertAgentId(agentId);
+  const workspace = resolve(root, id);
+  mkdirSync(workspace, { recursive: true });
+  if (!prefix.trim()) return workspace;
+  const rel = assertWorkspaceRelative(prefix);
+  return assertInsideWorkspace(workspace, resolve(workspace, rel));
+}
+
 export function workspaceFilePath(root: string, agentId: string, name: string): string {
   const id = assertAgentId(agentId);
   const rel = assertWorkspaceRelative(name);
   const workspace = resolve(root, id);
+  mkdirSync(workspace, { recursive: true });
   const target = resolve(workspace, rel);
   const back = relative(workspace, target);
   if (
@@ -98,6 +127,63 @@ export function workspaceFilePath(root: string, agentId: string, name: string): 
     throw new Error("path escapes workspace");
   }
   return target;
+}
+
+/** Flat listing of one directory under an agent workspace (no recursion). */
+export function listWorkspaceEntries(root: string, agentId: string, prefix = ""): WorkspaceEntry[] {
+  const dir = workspaceDirPath(root, agentId, prefix);
+  let stats;
+  try {
+    stats = statSync(dir);
+  } catch {
+    throw new Error("file not found");
+  }
+  if (!stats.isDirectory()) throw new Error("not a directory");
+  const prefixNorm = prefix.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  const entries: WorkspaceEntry[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "." || entry.name === "..") continue;
+    const childPath = join(dir, entry.name);
+    let size = 0;
+    let kind: "file" | "dir" = "file";
+    try {
+      const st = statSync(childPath);
+      if (st.isDirectory()) {
+        kind = "dir";
+        size = 0;
+      } else if (st.isFile()) {
+        size = st.size;
+      } else {
+        continue;
+      }
+    } catch {
+      continue;
+    }
+    const name = prefixNorm ? `${prefixNorm}/${entry.name}` : entry.name;
+    entries.push({ name: name.replace(/\\/g, "/"), size, kind });
+  }
+  entries.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+  return entries;
+}
+
+export function readWorkspacePreview(
+  root: string,
+  agentId: string,
+  name: string,
+): { name: string; size: number; text: string; truncated: boolean } {
+  const bytes = readWorkspaceBytes(root, agentId, name);
+  const truncated = bytes.length > FILE_PREVIEW_MAX_BYTES;
+  const slice = truncated ? bytes.slice(0, FILE_PREVIEW_MAX_BYTES) : bytes;
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(slice);
+  return {
+    name: assertWorkspaceRelative(name),
+    size: bytes.length,
+    text,
+    truncated,
+  };
 }
 
 export function readWorkspaceBytes(root: string, agentId: string, name: string): Uint8Array {
@@ -153,8 +239,39 @@ export function publicFileError(err: unknown): string {
     "not a file",
     "file not found",
     "too many file transfers",
+    "not a directory",
   ]);
   return allowed.has(message) ? message : "file rejected";
+}
+
+export type FileRpcResult =
+  | { ok: true; items: WorkspaceEntry[] }
+  | { ok: true; name: string; size: number; text: string; truncated: boolean }
+  | { ok: false; error: string };
+
+/** Sync list/read for SessionHub RPC (not broadcast as BotBox events). */
+export function handleFileRpc(root: string, msg: RunnerFileMessage): FileRpcResult | null {
+  if (msg.kind === "file_list") {
+    try {
+      const agentId = assertAgentId(msg.agentId ?? "");
+      const prefix = typeof msg.prefix === "string" ? msg.prefix.trim() : "";
+      if (prefix) assertWorkspaceRelative(prefix);
+      return { ok: true, items: listWorkspaceEntries(root, agentId, prefix) };
+    } catch (err) {
+      return { ok: false, error: publicFileError(err) };
+    }
+  }
+  if (msg.kind === "file_read") {
+    try {
+      const agentId = assertAgentId(msg.agentId ?? "");
+      const name = assertWorkspaceRelative(msg.name ?? "");
+      const preview = readWorkspacePreview(root, agentId, name);
+      return { ok: true, ...preview };
+    } catch (err) {
+      return { ok: false, error: publicFileError(err) };
+    }
+  }
+  return null;
 }
 
 export async function handleFileCommand(

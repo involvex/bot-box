@@ -211,3 +211,15 @@ Someone who just cloned Bot-Box and wants a one-command proof that the worker an
 `bun run smoke` boots a local wrangler worker and a runner, checks `/v1/health`, waits until the default team reports `runnerStatus: connected`, then tears everything down. Default port is `18787` so it does not collide with a worker already on `8787`.
 
 Repo: https://github.com/involvex/bot-box
+
+## Shell file browser
+
+### Audience
+
+Someone running a local Bot-Box runner who wants to browse agent workspace files from the desktop or Android shell without R2.
+
+### Announcement
+
+The shell has a Files tab. It lists the selected agent’s runner workspace (flat folders via `prefix`), lets you open directories, and Pull loads a UTF-8 preview (up to 64 KiB) over the worker’s workspace RPC. Same APIs power `botbox files list --agent …` and `botbox files cat`. Bytes still live only on the runner.
+
+Repo: https://github.com/involvex/bot-box

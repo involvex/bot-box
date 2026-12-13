@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod files;
 mod marketplace;
 mod pairing_browser;
 mod protocol;
@@ -25,7 +26,7 @@ pub struct AgentEntry {
 pub struct State {
     /// Selected agent in `agents`.
     pub agent_index: usize,
-    /// 0 = chat, 1 = marketplace, 2 = pair.
+    /// 0 = chat, 1 = marketplace, 2 = pair, 3 = files.
     pub screen: usize,
     pub provider: usize,
     pub stream: String,
@@ -52,6 +53,11 @@ pub struct State {
     pub team_id: String,
     pub teams: Vec<teams::TeamEntry>,
     pub team_status: String,
+    pub files_entries: Vec<files::FileEntry>,
+    pub files_prefix: String,
+    pub files_status: String,
+    pub files_preview_name: String,
+    pub files_preview: String,
 }
 
 impl Default for State {
@@ -94,6 +100,11 @@ impl Default for State {
                 label: "Global".into(),
             }],
             team_status: "Select a team tunnel".into(),
+            files_entries: Vec::new(),
+            files_prefix: String::new(),
+            files_status: "Open Files to list the selected agent workspace".into(),
+            files_preview_name: String::new(),
+            files_preview: String::new(),
         }
     }
 }
@@ -154,7 +165,8 @@ fn setup(state: &mut State, waker: rune::Waker) {
     stream::install_waker(state, waker.clone());
     marketplace::install_waker(waker.clone());
     queue::install_waker(waker.clone());
-    teams::install_waker(waker);
+    teams::install_waker(waker.clone());
+    files::install_waker(waker);
 }
 
 fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
@@ -163,7 +175,8 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let c = queue::poll(state);
     let d = teams::poll(state);
     let e = pairing_browser::poll(state);
-    a || b || c || d || e
+    let f = files::poll(state);
+    a || b || c || d || e || f
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -424,6 +437,29 @@ mod tests {
         assert!(rt.find("pair-open").is_some());
         assert!(rt.find("content").is_none());
         assert!(rt.find("market").is_none());
+    }
+
+    #[test]
+    fn files_nav_opens_files_pane() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("files").is_none());
+        let (x, y) = rt.find("nav-files").expect("nav-files");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.screen, 3);
+        assert!(rt.find("files").is_some());
+        assert!(rt.find("files-refresh").is_some());
+        assert!(rt.find("files-up").is_some());
+        assert!(rt.find("files-preview").is_some());
+        assert!(rt.find("content").is_none());
+        assert!(rt.state.files_status.contains("Listing") || rt.state.files_status.contains("error"));
     }
 
     #[test]

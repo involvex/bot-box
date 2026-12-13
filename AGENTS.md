@@ -58,6 +58,7 @@
 - `packageManager` is `bun@1.5.0`; `bun-types` tracks the matching canary until a stable 1.5.0 types package ships.
 - This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.
+- Workspace browser: `GET /v1/workspace/files?agentId=&teamId=&prefix=` and `…/content?name=` use SessionHub `/runner/rpc` (`file_list` / `file_read`). Shell Files tab + `botbox files list --agent` / `files cat`. Catalog `GET /v1/files` remains D1 metadata only.
 - OpenCode on the runner uses `/api/session` plus `/api/event` in the agent directory. `OPENCODE_SERVER_PASSWORD` stays on the runner (HTTP Basic user `opencode`). Other local gateways stay on chat completions.
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. Only loopback and private LAN hosts are allowed.
 - Pair tab loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, same loopback/LAN allowlist) — the `apps/web` pairing UI. Windows hosts it via `El::native_view` + wry WebView2; every platform also has **Open in browser** (`Tx::open_url`). macOS/Linux/Android use that path as the primary Pair UX. On a physical Android device, `127.0.0.1` is the phone — `adb reverse tcp:8788 tcp:8788` or a LAN `BOTBOX_PAIRING_URL`.
@@ -70,7 +71,7 @@
 
 ## Current work
 
-- See [Roadmap.md](Roadmap.md). Hybrid cut; R2 parked under Blocked. Next Later: shell file browser.
+- See [Roadmap.md](Roadmap.md). Hybrid cut; R2 parked under Blocked.
 
 ## Learned preferences
 
