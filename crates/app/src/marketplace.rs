@@ -264,6 +264,8 @@ pub fn poll(state: &mut State) -> bool {
                     state.agents.push(crate::AgentEntry {
                         id: agent.id.clone(),
                         label: agent.label.clone(),
+                        provider_profile_id: agent.provider_profile_id.clone(),
+                        workspace_path: format!("~/BotBox/Agents/{}", agent.id),
                     });
                 }
                 if let Some(index) = state.agents.iter().position(|row| row.id == agent.id) {
