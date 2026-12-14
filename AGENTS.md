@@ -73,6 +73,7 @@
 - Team tunnels: `GET/POST /v1/teams`, `GET /v1/teams/:id`, `POST …/rotate-token`. Runner connects to `/v1/runner/ws?team=<id>` with Bearer join token (`BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`). One active runner per team SessionHub (replace-on-connect). Chat/queue/files/install take optional `teamId` (default `global`). Mint tokens in `apps/web`; Rune toolbar selects the team.
 - Prompt bar is `rune_kit::TextInput` bound to `State.prompt` (`TextEdit`). Send / Return refuse an empty prompt instead of inventing a canned sentence.
 - OpenCode ask mode: permission prompts become pending queue items; Approve/Reject hits `POST /v1/queues/:id/approve|reject`, the runner replies with `once`/`reject`.
+- Agent CRUD: `POST/PATCH/DELETE /v1/agents` (label, `providerProfileId`, `workspacePath`); shell Agent tab refreshes from `GET /v1/agents` + `GET /v1/providers`. Remove stays hidden when only one agent remains; delete cleans `agent_plugins` / `agent_skills` / `workspaces` and leaves `chat_turns`.
 
 ## Current work
 

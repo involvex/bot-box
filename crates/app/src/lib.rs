@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod agents;
 mod files;
 mod marketplace;
 mod pairing_browser;
@@ -21,6 +22,8 @@ pub const TITLE: &str = "Bot Box";
 pub struct AgentEntry {
     pub id: String,
     pub label: String,
+    pub provider_profile_id: String,
+    pub workspace_path: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,7 +35,7 @@ pub struct ChatTurn {
 pub struct State {
     /// Selected agent in `agents`.
     pub agent_index: usize,
-    /// 0 = chat, 1 = marketplace, 2 = pair, 3 = files.
+    /// 0 = chat, 1 = marketplace, 2 = pair, 3 = files, 4 = agent settings.
     pub screen: usize,
     pub provider: usize,
     /// Custom OpenAI-compatible base URL (secret name only for the key).
@@ -60,6 +63,11 @@ pub struct State {
     #[cfg(windows)]
     pub pair_slot: Option<rune::NativeView>,
     pub agents: Vec<AgentEntry>,
+    pub agent_profiles: Vec<agents::ProfileEntry>,
+    pub agent_edit_label: TextEdit,
+    pub agent_edit_workspace: TextEdit,
+    pub agent_edit_profile_id: String,
+    pub agent_status: String,
     pub market_listings: Vec<marketplace::MarketListing>,
     pub market_submissions: Vec<marketplace::MarketSubmission>,
     pub market_status: String,
@@ -108,12 +116,50 @@ impl Default for State {
                 AgentEntry {
                     id: "agent_1".into(),
                     label: "Primary".into(),
+                    provider_profile_id: "profile_openai".into(),
+                    workspace_path: "~/BotBox/Agents/agent_1".into(),
                 },
                 AgentEntry {
                     id: "agent_2".into(),
                     label: "Research".into(),
+                    provider_profile_id: "profile_openai".into(),
+                    workspace_path: "~/BotBox/Agents/agent_2".into(),
                 },
             ],
+            agent_profiles: vec![
+                agents::ProfileEntry {
+                    id: "profile_openai".into(),
+                    label: "OpenAI".into(),
+                },
+                agents::ProfileEntry {
+                    id: "profile_kilo".into(),
+                    label: "Kilo Gateway".into(),
+                },
+                agents::ProfileEntry {
+                    id: "profile_gemini".into(),
+                    label: "Gemini".into(),
+                },
+                agents::ProfileEntry {
+                    id: "profile_xai".into(),
+                    label: "xAI".into(),
+                },
+                agents::ProfileEntry {
+                    id: "profile_opencode-local".into(),
+                    label: "OpenCode local".into(),
+                },
+                agents::ProfileEntry {
+                    id: "profile_acp-local".into(),
+                    label: "ACP".into(),
+                },
+                agents::ProfileEntry {
+                    id: "profile_custom".into(),
+                    label: "Custom".into(),
+                },
+            ],
+            agent_edit_label: TextEdit::new("Primary"),
+            agent_edit_workspace: TextEdit::new("~/BotBox/Agents/agent_1"),
+            agent_edit_profile_id: "profile_openai".into(),
+            agent_status: "Open Agent to edit the selected agent".into(),
             market_listings: Vec::new(),
             market_submissions: Vec::new(),
             market_status: "Open Market to load listings".into(),
@@ -207,7 +253,9 @@ fn setup(state: &mut State, waker: rune::Waker) {
     marketplace::install_waker(waker.clone());
     queue::install_waker(waker.clone());
     teams::install_waker(waker.clone());
-    files::install_waker(waker);
+    files::install_waker(waker.clone());
+    agents::install_waker(waker);
+    agents::refresh(state);
     stream::resume_session(state);
 }
 
@@ -218,7 +266,8 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let d = teams::poll(state);
     let e = pairing_browser::poll(state);
     let f = files::poll(state);
-    a || b || c || d || e || f
+    let g = agents::poll(state);
+    a || b || c || d || e || f || g
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -325,6 +374,28 @@ mod tests {
         assert!(rt.find("agent-strip").is_some());
         assert!(rt.find("content").is_some());
         assert!(rt.find("toolbar").is_some());
+    }
+
+    #[test]
+    fn agent_settings_pane_shows_add_save_and_remove() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        let (x, y) = rt.find("nav-agent").expect("nav-agent");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.screen, 4);
+        assert!(rt.find("agent-settings").is_some());
+        assert!(rt.find("agent-add").is_some());
+        assert!(rt.find("agent-save").is_some());
+        assert!(rt.find("agent-remove").is_some());
+        assert!(rt.find("agent-label").is_some());
+        assert!(rt.find("agent-workspace").is_some());
     }
 
     #[test]

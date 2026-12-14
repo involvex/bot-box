@@ -89,6 +89,10 @@ fn screen_nav_item(k: &Kit, label: &str, key: &str, selected: bool, screen: usiz
             if screen == 3 {
                 crate::files::refresh(s);
             }
+            if screen == 4 {
+                crate::agents::sync_form(s);
+                crate::agents::refresh(s);
+            }
         })
         .child(
             el()
@@ -709,6 +713,131 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         cards
     };
 
+    let mut agent_profile_strip = row()
+        .key("agent-profile-strip")
+        .w_full()
+        .gap(8.0)
+        .flex_wrap()
+        .center_y();
+    for (index, profile) in s.agent_profiles.iter().enumerate() {
+        let selected = s.agent_edit_profile_id == profile.id;
+        let profile_id = profile.id.clone();
+        agent_profile_strip = agent_profile_strip.child(
+            row()
+                .key(format!("agent-profile-{index}"))
+                .h(28.0)
+                .px(10.0)
+                .center_y()
+                .radius(RADIUS)
+                .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+                .border(1.0, k.c.border_muted)
+                .on_press(move |st: &mut State| st.agent_edit_profile_id = profile_id.clone())
+                .child(
+                    text(profile.label.clone())
+                        .font(FONT_UI)
+                        .color(if selected {
+                            k.c.text_inverse
+                        } else {
+                            k.c.text_base
+                        }),
+                ),
+        );
+    }
+
+    let can_remove = s.agents.len() > 1;
+    let agent_pane = col()
+        .key("agent-settings")
+        .w_full()
+        .h_full()
+        .padding(16.0)
+        .gap(12.0)
+        .fill(k.c.layer_01)
+        .child(text("Agent").font(FONT_MD).color(k.c.text_base))
+        .child(
+            text("Add, rename, or remove an agent without installing a marketplace listing.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    Button::new("Refresh")
+                        .on_press(|s: &mut State| crate::agents::refresh(s))
+                        .build(&k)
+                        .key("agent-refresh"),
+                )
+                .child(spacer())
+                .child(
+                    text(s.agent_status.clone())
+                        .font(FONT_UI)
+                        .color(k.c.text_muted),
+                ),
+        )
+        .child(
+            col()
+                .key("agent-edit-fields")
+                .w_full()
+                .gap(8.0)
+                .child(text("Label").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
+                .child(
+                    TextInput::new(&s.agent_edit_label)
+                        .placeholder("Primary")
+                        .build(&k)
+                        .key("agent-label")
+                        .w_full()
+                        .h(36.0)
+                        .on_edit(|s: &mut State| &mut s.agent_edit_label),
+                )
+                .child(
+                    text("Workspace path")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_muted),
+                )
+                .child(
+                    TextInput::new(&s.agent_edit_workspace)
+                        .placeholder("~/BotBox/Agents/agent_1")
+                        .build(&k)
+                        .key("agent-workspace")
+                        .w_full()
+                        .h(36.0)
+                        .on_edit(|s: &mut State| &mut s.agent_edit_workspace),
+                )
+                .child(
+                    text("Provider profile")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_muted),
+                )
+                .child(agent_profile_strip),
+        )
+        .child(
+            row()
+                .key("agent-actions")
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    Button::new("Add")
+                        .on_press(|s: &mut State| crate::agents::create(s))
+                        .build(&k)
+                        .key("agent-add"),
+                )
+                .child(
+                    Button::new("Save")
+                        .on_press(|s: &mut State| crate::agents::save(s))
+                        .build(&k)
+                        .key("agent-save"),
+                )
+                .children(can_remove.then(|| {
+                    Button::new("Remove")
+                        .on_press(|s: &mut State| crate::agents::remove(s))
+                        .build(&k)
+                        .key("agent-remove")
+                })),
+        );
+
     let market_pane = col()
         .key("market")
         .w_full()
@@ -916,6 +1045,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         1 => market_pane,
         2 => crate::pairing_browser::pair_pane(&k, s),
         3 => files_pane,
+        4 => agent_pane,
         _ => chat_pane,
     };
 
@@ -1092,6 +1222,35 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                                 k.c.text_base
                             }),
                     ),
+            )
+            .child(
+                row()
+                    .key("nav-agent")
+                    .h(28.0)
+                    .px(10.0)
+                    .center_y()
+                    .radius(RADIUS)
+                    .fill(if s.screen == 4 {
+                        k.c.bg_accent
+                    } else {
+                        k.c.layer_01
+                    })
+                    .border(1.0, k.c.border_muted)
+                    .motion(SPRING)
+                    .on_press(|st: &mut State| {
+                        st.screen = 4;
+                        crate::agents::sync_form(st);
+                        crate::agents::refresh(st);
+                    })
+                    .child(
+                        text("Agent")
+                            .font(FONT_UI)
+                            .color(if s.screen == 4 {
+                                k.c.text_inverse
+                            } else {
+                                k.c.text_base
+                            }),
+                    ),
             );
         col()
             .key("body")
@@ -1126,7 +1285,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(screen_nav_item(&k, "Chat", "nav-chat", s.screen == 0, 0))
             .child(screen_nav_item(&k, "Market", "nav-market", s.screen == 1, 1))
             .child(screen_nav_item(&k, "Pair", "nav-pair", s.screen == 2, 2))
-            .child(screen_nav_item(&k, "Files", "nav-files", s.screen == 3, 3));
+            .child(screen_nav_item(&k, "Files", "nav-files", s.screen == 3, 3))
+            .child(screen_nav_item(&k, "Agent", "nav-agent", s.screen == 4, 4));
         row()
             .key("body")
             .w_full()

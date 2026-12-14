@@ -284,7 +284,12 @@ pub fn select_agent(state: &mut State, index: usize) {
     if index >= state.agents.len() {
         return;
     }
+    let keep_settings = state.screen == 4;
     state.agent_index = index;
+    if keep_settings {
+        crate::agents::sync_form(state);
+        return;
+    }
     state.screen = 0;
     // Agent switch resumes that agent's default session (`ses_{agentId}`).
     state.session_id.clear();

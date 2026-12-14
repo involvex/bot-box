@@ -5,8 +5,11 @@ import {
   getPreset,
   isAllowedCloudBaseUrl,
   isCloudProviderSecretName,
+  isCreateAgentRequest,
   isCreateProviderProfileRequest,
   isMarketplaceSubmitRequest,
+  isUpdateAgentRequest,
+  type Agent,
   type BotBoxEvent,
   type ChatStreamRequest,
   type CreateProviderProfileRequest,
@@ -15,6 +18,15 @@ import {
   type ProviderProfile,
   type QueueStatusEvent,
 } from "@botbox/protocol";
+import {
+  agentFromRow,
+  applyAgentUpdate,
+  buildCreatedAgent,
+  findMemoryAgent,
+  forgetMemoryAgent,
+  listMemoryAgents,
+  rememberAgent,
+} from "./agents.ts";
 import {
   appendChatTurn,
   CHAT_TURN_LIMIT_DEFAULT,
@@ -506,20 +518,141 @@ export default {
         const { results } = await env.DB.prepare(
           `SELECT id, label, provider_profile_id as providerProfileId, workspace_path as workspacePath
            FROM agents ORDER BY created_at`,
-        ).all();
-        return json({ items: results });
+        ).all<{
+          id: string;
+          label: string;
+          providerProfileId: string;
+          workspacePath: string;
+        }>();
+        const items = (results ?? []).map((row) => agentFromRow(row));
+        if (items.length > 0) return json({ items });
       } catch {
-        return json({
-          items: [
-            {
-              id: "agent_1",
-              label: "Primary",
-              providerProfileId: "profile_openai",
-              workspacePath: "~/BotBox/Agents/agent_1",
-            },
-          ],
-        });
+        /* fall through to memory / seed */
       }
+      const memory = listMemoryAgents();
+      if (memory.length > 0) return json({ items: memory });
+      return json({
+        items: [
+          {
+            id: "agent_1",
+            label: "Primary",
+            providerProfileId: "profile_openai",
+            workspacePath: "~/BotBox/Agents/agent_1",
+          },
+        ],
+      });
+    }
+
+    if (path === "/v1/agents" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!isCreateAgentRequest(body)) {
+        return json({ error: "invalid_agent" }, { status: 400 });
+      }
+      const profile = await loadProfile(env, body.providerProfileId.trim());
+      if (!profile) {
+        return json({ error: "unknown_provider_profile" }, { status: 400 });
+      }
+      let existingIds: string[] = [];
+      try {
+        const { results } = await env.DB.prepare(`SELECT id FROM agents`).all<{ id: string }>();
+        existingIds = (results ?? []).map((row) => row.id);
+      } catch {
+        existingIds = listMemoryAgents().map((row) => row.id);
+      }
+      const agent = buildCreatedAgent(body, existingIds);
+      const now = new Date().toISOString();
+      try {
+        await env.DB.prepare(
+          `INSERT INTO agents (id, label, provider_profile_id, workspace_path, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+          .bind(agent.id, agent.label, agent.providerProfileId, agent.workspacePath, now)
+          .run();
+      } catch {
+        rememberAgent(agent, now);
+      }
+      return json(agent, { status: 201 });
+    }
+
+    const agentMatch = path.match(/^\/v1\/agents\/([^/]+)$/);
+    if (agentMatch && request.method === "PATCH") {
+      let agentId: string;
+      try {
+        agentId = assertAgentId(decodeURIComponent(agentMatch[1]!));
+      } catch {
+        return json({ error: "invalid_agent_id" }, { status: 400 });
+      }
+      const body = await request.json().catch(() => null);
+      if (!isUpdateAgentRequest(body)) {
+        return json({ error: "invalid_agent" }, { status: 400 });
+      }
+      if (body.providerProfileId !== undefined) {
+        const profile = await loadProfile(env, body.providerProfileId.trim());
+        if (!profile) {
+          return json({ error: "unknown_provider_profile" }, { status: 400 });
+        }
+      }
+      let current: Agent | null = null;
+      try {
+        const row = await env.DB.prepare(
+          `SELECT id, label, provider_profile_id as providerProfileId, workspace_path as workspacePath
+           FROM agents WHERE id = ?`,
+        )
+          .bind(agentId)
+          .first<{
+            id: string;
+            label: string;
+            providerProfileId: string;
+            workspacePath: string;
+          }>();
+        if (row) current = agentFromRow(row);
+      } catch {
+        current = findMemoryAgent(agentId);
+      }
+      if (!current) {
+        current = findMemoryAgent(agentId);
+      }
+      if (!current) return json({ error: "not_found" }, { status: 404 });
+      const updated = applyAgentUpdate(current, body);
+      try {
+        await env.DB.prepare(
+          `UPDATE agents SET label = ?, provider_profile_id = ?, workspace_path = ? WHERE id = ?`,
+        )
+          .bind(updated.label, updated.providerProfileId, updated.workspacePath, updated.id)
+          .run();
+      } catch {
+        rememberAgent(updated);
+      }
+      return json(updated);
+    }
+
+    if (agentMatch && request.method === "DELETE") {
+      let agentId: string;
+      try {
+        agentId = assertAgentId(decodeURIComponent(agentMatch[1]!));
+      } catch {
+        return json({ error: "invalid_agent_id" }, { status: 400 });
+      }
+      let existed = false;
+      try {
+        const row = await env.DB.prepare(`SELECT id FROM agents WHERE id = ?`)
+          .bind(agentId)
+          .first<{ id: string }>();
+        if (row) {
+          existed = true;
+          await env.DB.prepare(`DELETE FROM agent_plugins WHERE agent_id = ?`).bind(agentId).run();
+          await env.DB.prepare(`DELETE FROM agent_skills WHERE agent_id = ?`).bind(agentId).run();
+          await env.DB.prepare(`DELETE FROM workspaces WHERE agent_id = ?`).bind(agentId).run();
+          await env.DB.prepare(`DELETE FROM agents WHERE id = ?`).bind(agentId).run();
+        }
+      } catch {
+        existed = forgetMemoryAgent(agentId);
+      }
+      if (!existed) {
+        existed = forgetMemoryAgent(agentId);
+      }
+      if (!existed) return json({ error: "not_found" }, { status: 404 });
+      return json({ ok: true, id: agentId });
     }
 
     if (path === "/v1/teams" && request.method === "GET") {
