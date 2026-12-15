@@ -1,0 +1,8 @@
+appId: dev.botbox.app
+tags:
+  - smoke
+---
+- launchApp
+- assertVisible:
+    text: "Stream idle"
+- takeScreenshot: botbox-chat

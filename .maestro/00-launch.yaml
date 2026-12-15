@@ -1,0 +1,10 @@
+appId: dev.botbox.app
+tags:
+  - smoke
+---
+- launchApp
+- assertVisible: "Stream idle"
+- assertVisible:
+    text: "Agent · Primary"
+- assertVisible:
+    text: "Runner|Offline|Live"
