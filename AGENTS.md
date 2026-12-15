@@ -21,6 +21,8 @@
 - `bun run --filter @botbox/cli test`
 - `cargo test -p app` — headless shell + protocol fixture tests
 - `cargo xtask android --abi arm64-v8a` — build APK (no adb; signs with `~/.android/debug.keystore`)
+- `maestro --help` / `maestro test <flow.yaml>` — Maestro E2E (native Windows install in `~/.local/share/maestro`, shim `~/.local/bin/maestro.cmd`)
+- `bun run test:e2e` — Maestro smoke flows in `.maestro/` (offline-safe set; artifacts in `target/maestro-output/`; no chat round-trip until the worker is phone-reachable)
 - Tag `v*` runs `.github/workflows/release.yml` (desktop `bot-box-desktop` + Android APK). To rebuild assets for an existing tag after a workflow fix: `gh workflow run Release --ref main -f tag=v0.1.0`
 
 ## Layout
@@ -74,6 +76,7 @@
 - Prompt bar is `rune_kit::TextInput` bound to `State.prompt` (`TextEdit`). Send / Return refuse an empty prompt instead of inventing a canned sentence.
 - OpenCode ask mode: permission prompts become pending queue items; Approve/Reject hits `POST /v1/queues/:id/approve|reject`, the runner replies with `once`/`reject`.
 - Agent CRUD: `POST/PATCH/DELETE /v1/agents` (label, `providerProfileId`, `workspacePath`); shell Agent tab refreshes from `GET /v1/agents` + `GET /v1/providers`. Remove stays hidden when only one agent remains; delete cleans `agent_plugins` / `agent_skills` / `workspaces` and leaves `chat_turns`.
+- Maestro MCP is the bundled `maestro mcp` (global Cursor `~/.cursor/mcp.json` + OpenCode `~/.config/opencode/opencode.json`); the archived PyPI `maestro-mcp` is unused. Agents still never run `adb install` / `am start` — print those commands for the user.
 
 ## Current work
 

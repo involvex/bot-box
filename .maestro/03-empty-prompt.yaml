@@ -1,0 +1,10 @@
+appId: dev.botbox.app
+tags:
+  - smoke
+---
+- launchApp
+- assertVisible:
+    text: "Stream idle"
+- tapOn: "Send"
+- assertVisible:
+    text: "error prompt: type a message before sending"

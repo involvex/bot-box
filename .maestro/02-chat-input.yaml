@@ -1,0 +1,14 @@
+appId: dev.botbox.app
+tags:
+  - smoke
+---
+- launchApp
+- tapOn: "Gemini"
+- assertVisible:
+    text: "Provider · Gemini"
+- tapOn:
+    text: "Prompt|Message"
+- inputText: "hello maestro"
+- assertVisible:
+    text: "hello maestro"
+- eraseText

@@ -1,0 +1,23 @@
+appId: dev.botbox.app
+tags:
+  - smoke
+---
+- launchApp
+- tapOn:
+    text: "Show queue"
+    optional: true
+- tapOn:
+    text: "Queue"
+    optional: true
+- assertVisible:
+    text: "Task queue"
+- tapOn:
+    text: "Hide queue"
+    optional: true
+- tapOn:
+    text: "Hide"
+    optional: true
+- tapOn: "New chat|New"
+- waitForAnimationToEnd
+- assertVisible:
+    text: "Stream"

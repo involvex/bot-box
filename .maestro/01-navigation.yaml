@@ -1,0 +1,19 @@
+appId: dev.botbox.app
+tags:
+  - smoke
+---
+- launchApp
+- tapOn: "Market"
+- assertVisible:
+    text: "Marketplace"
+- tapOn: "Files"
+- assertVisible:
+    text: "Files"
+- tapOn: "Agent"
+- assertVisible:
+    text: "Label"
+- tapOn: "Pair"
+- waitForAnimationToEnd
+- tapOn: "Primary"
+- assertVisible:
+    text: "Stream"
