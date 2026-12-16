@@ -286,6 +286,7 @@ pub fn select_agent(state: &mut State, index: usize) {
     }
     let keep_settings = state.screen == 4;
     state.agent_index = index;
+    crate::messages::seed_form(state);
     if keep_settings {
         crate::agents::sync_form(state);
         return;
@@ -555,8 +556,35 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
         BotBoxEvent::FileMeta { name, size, .. } => {
             push_line(state, &format!("file {name} ({size} bytes)"));
         }
-        BotBoxEvent::FileChunk { .. }
-        | BotBoxEvent::AgentMsg { .. } => {}
+        BotBoxEvent::AgentMsg {
+            from_agent_id,
+            to_agent_id,
+            message_id,
+            body,
+            created_at,
+        } => {
+            push_line(
+                state,
+                &format!("[msg {from_agent_id} → {to_agent_id}] {body}"),
+            );
+            if !state
+                .messages_items
+                .iter()
+                .any(|item| item.message_id == *message_id)
+            {
+                state.messages_items.insert(
+                    0,
+                    crate::messages::MessageEntry {
+                        message_id: message_id.clone(),
+                        from_agent_id: from_agent_id.clone(),
+                        to_agent_id: to_agent_id.clone(),
+                        body: body.clone(),
+                        created_at: created_at.clone(),
+                    },
+                );
+            }
+        }
+        BotBoxEvent::FileChunk { .. } => {}
     }
 }
 
@@ -1222,5 +1250,28 @@ mod tests {
 
         select_agent(&mut state, 0);
         assert_eq!(state.session_id, "ses_agent_1");
+    }
+
+    #[test]
+    fn agent_msg_renders_in_stream_and_drawer_once() {
+        let mut state = State::default();
+        let event: BotBoxEvent = serde_json::from_str(
+            r#"{"type":"agent_msg","fromAgentId":"agent_1","toAgentId":"agent_2","messageId":"msg_1","body":"handoff","createdAt":"2026-12-16T00:00:00.000Z"}"#,
+        )
+        .unwrap();
+        apply_event(&mut state, &event);
+        apply_event(&mut state, &event);
+        assert!(state.stream.contains("[msg agent_1 → agent_2] handoff"));
+        assert_eq!(state.messages_items.len(), 1);
+        assert_eq!(state.messages_items[0].message_id, "msg_1");
+    }
+
+    #[test]
+    fn select_agent_reseeds_message_form() {
+        let mut state = State::default();
+        state.worker_url = "http://example.com".into();
+        select_agent(&mut state, 1);
+        assert_eq!(state.messages_from.text, "agent_2");
+        assert_eq!(state.messages_to.text, "agent_1");
     }
 }

@@ -6,7 +6,6 @@ Scope: keep every item shippable with the current hybrid cut (Cloudflare Worker 
 
 Next cut. Each item is independently shippable and has a concrete done condition.
 
-- [ ] **Agent messages in the shell** — render `agent_msg` events in the stream and add a Messages drawer with from/to/body that calls the existing `POST /v1/messages`. Done when a message sent in the shell appears on a second client and in `botbox msg`.
 - [ ] **Queue visibility** — `GET /v1/queues?status=`, `botbox queue list`, and a Rune drawer that lists pending approvals across the selected team. Done when a pending OpenCode/ACP permission is visible after switching screens.
 - [ ] **One-time pairing codes** — `/v1/pair/complete` checks the code exists, is unexpired, and is unused before minting a token; mark it used in D1. Done when replaying the same code returns 400/404 instead of a second token.
 - [ ] **Team token hygiene** — require an exact join token for all non-`global` teams, close the active runner socket on rotate, and add `DELETE /v1/teams/:id`. Done when a rotated token cannot rejoin and a deleted team disappears from the pairing UI and Rune strip.
@@ -35,6 +34,7 @@ Useful, still local-first; land after the Now cut settles.
 
 Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per item — no paid ads, boosts, or cold outreach.
 
+- [x] Share agent messages in the shell: free announcement draft in SHARE.md
 - [ ] Share Agent CRUD: free announcement draft in SHARE.md
 - [ ] Share custom provider profiles: free announcement draft in SHARE.md
 - [ ] Share new chat / session reset: free announcement draft in SHARE.md
@@ -67,6 +67,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Agent messages in the shell: `agent_msg` renders in the chat stream; Messages drawer (from/to/body, From defaults to the selected agent and To to the other) sends via `POST /v1/messages` and lists via new `GET /v1/messages?agentId=&teamId=&limit=` over the existing D1 `messages` table; second-client delivery polls the list (live `/v1/sessions/ws` subscription stays a Later item); `botbox msg` interops unchanged
 - [x] Agent CRUD: `POST/PATCH/DELETE /v1/agents` on the existing `agents` table; Agent settings pane (label, provider profile from `GET /v1/providers`, workspace path) with Add / Save / Remove; strip refreshes from `GET /v1/agents`; Remove stays hidden when only one agent remains
 - [x] Per-turn model override: Model field next to provider chips sends `ChatStreamRequest.model`; stream header shows the resolved id; worker/runner already forwarded it
 - [x] Provider secret + base URL guard: cloud `resolveSecret` allowlist (`OPENAI_API_KEY`, `KILO_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `CUSTOM_API_KEY`); HTTPS or loopback/LAN HTTP base URLs; crafted `RUNNER_TOKEN` / cleartext public hosts fail closed

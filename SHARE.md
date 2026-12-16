@@ -1,5 +1,28 @@
 # Share draft
 
+## Agent messages in the shell
+
+### Audience
+
+Operators handing work between agents (for example Primary → Research) without leaving the Bot-Box shell or dropping to a terminal.
+
+### Announcement
+
+Bot-Box now has a Messages drawer in the shell. Pick From/To agents (From defaults to the selected agent, To to the other one) and a body, and Send posts to `POST /v1/messages`; the worker persists it in D1, broadcasts an `agent_msg` event, and a second client picks it up from the new `GET /v1/messages` list. Messages also render inline in the chat stream, and `botbox msg --from --to --body` talks to the same endpoint.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
+
 ## Per-turn model override
 
 ### Audience
