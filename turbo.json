@@ -20,6 +20,14 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@botbox/desktop#build": {
+      "cache": false,
+      "outputs": []
+    },
+    "@botbox/mobile#build": {
+      "cache": false,
+      "outputs": []
+    },
     "dev": {
       "cache": false,
       "persistent": true
