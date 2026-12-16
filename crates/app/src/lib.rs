@@ -3,6 +3,7 @@
 mod agents;
 mod files;
 mod marketplace;
+mod messages;
 mod pairing_browser;
 mod protocol;
 mod queue;
@@ -12,6 +13,7 @@ mod view;
 
 use rune::{AppSpec, TextEdit};
 
+pub use messages::MessageEntry;
 pub use queue::QueueItem;
 pub use view::view;
 pub use view::TITLEBAR_H;
@@ -86,6 +88,12 @@ pub struct State {
     pub files_preview: String,
     pub files_upload_name: TextEdit,
     pub files_upload_body: TextEdit,
+    pub messages_open: bool,
+    pub messages_items: Vec<MessageEntry>,
+    pub messages_from: TextEdit,
+    pub messages_to: TextEdit,
+    pub messages_body: TextEdit,
+    pub messages_status: String,
 }
 
 impl Default for State {
@@ -180,6 +188,12 @@ impl Default for State {
             files_preview: String::new(),
             files_upload_name: TextEdit::new("note.txt"),
             files_upload_body: TextEdit::new(""),
+            messages_open: false,
+            messages_items: Vec::new(),
+            messages_from: TextEdit::new("agent_1"),
+            messages_to: TextEdit::new("agent_2"),
+            messages_body: TextEdit::new(""),
+            messages_status: "Open Messages to load agent messages".into(),
         }
     }
 }
@@ -252,6 +266,7 @@ fn setup(state: &mut State, waker: rune::Waker) {
     stream::install_waker(state, waker.clone());
     marketplace::install_waker(waker.clone());
     queue::install_waker(waker.clone());
+    messages::install_waker(waker.clone());
     teams::install_waker(waker.clone());
     files::install_waker(waker.clone());
     agents::install_waker(waker);
@@ -267,7 +282,8 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let e = pairing_browser::poll(state);
     let f = files::poll(state);
     let g = agents::poll(state);
-    a || b || c || d || e || f || g
+    let h = messages::poll(state);
+    a || b || c || d || e || f || g || h
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -319,6 +335,26 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.queue_open);
         assert!(rt.find("queue-drawer").is_some());
+    }
+
+    #[test]
+    fn messages_toggle_opens_drawer() {
+        let mut state = State::default();
+        // Invalid URL so refresh returns before spawning a network thread.
+        state.worker_url = "http://example.com".into();
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("messages-drawer").is_none());
+        let (x, y) = rt.find("messages-toggle").expect("messages-toggle");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.messages_open);
+        assert!(rt.find("messages-drawer").is_some());
+        assert!(rt.find("messages-from").is_some());
+        assert!(rt.find("messages-to").is_some());
+        assert!(rt.find("messages-body").is_some());
+        assert!(rt.find("messages-send").is_some());
     }
 
     #[test]

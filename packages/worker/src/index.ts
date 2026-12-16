@@ -10,6 +10,7 @@ import {
   isMarketplaceSubmitRequest,
   isUpdateAgentRequest,
   type Agent,
+  type AgentMsgEvent,
   type BotBoxEvent,
   type ChatStreamRequest,
   type CreateProviderProfileRequest,
@@ -848,6 +849,55 @@ export default {
         body: JSON.stringify(event),
       });
       return json(event, { status: 201 });
+    }
+
+    if (path === "/v1/messages" && request.method === "GET") {
+      let teamId: string;
+      try {
+        teamId = resolveTeamId(url.searchParams.get("teamId"));
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
+      // The messages table has no team_id column; team scopes the hub broadcast
+      // on POST, not this D1 list. Keep the param validated for symmetry.
+      void teamId;
+      const agentId = url.searchParams.get("agentId")?.trim() ?? "";
+      const limitRaw = Number(url.searchParams.get("limit") ?? 50);
+      const limit = Number.isFinite(limitRaw)
+        ? Math.min(200, Math.max(1, Math.floor(limitRaw)))
+        : 50;
+      let messages: AgentMsgEvent[] = [];
+      try {
+        const stmt = agentId
+          ? env.DB.prepare(
+              `SELECT id, from_agent_id, to_agent_id, body, created_at
+               FROM messages
+               WHERE from_agent_id = ? OR to_agent_id = ?
+               ORDER BY created_at DESC LIMIT ?`,
+            ).bind(agentId, agentId, limit)
+          : env.DB.prepare(
+              `SELECT id, from_agent_id, to_agent_id, body, created_at
+               FROM messages ORDER BY created_at DESC LIMIT ?`,
+            ).bind(limit);
+        const { results } = await stmt.all<{
+          id: string;
+          from_agent_id: string;
+          to_agent_id: string;
+          body: string;
+          created_at: string;
+        }>();
+        messages = (results ?? []).map((row) => ({
+          type: "agent_msg" as const,
+          fromAgentId: row.from_agent_id,
+          toAgentId: row.to_agent_id,
+          messageId: row.id,
+          body: row.body,
+          createdAt: row.created_at,
+        }));
+      } catch {
+        /* D1 unbound in unit tests */
+      }
+      return json({ messages });
     }
 
     if (path === "/v1/files/pull" && request.method === "POST") {

@@ -315,6 +315,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     .build(&k)
     .key("queue-toggle");
 
+    let messages_toggle = Button::new(if compact {
+        if s.messages_open { "Hide" } else { "Msgs" }
+    } else if s.messages_open {
+        "Hide messages"
+    } else {
+        "Messages"
+    })
+    .on_press(|s: &mut State| {
+        s.messages_open = !s.messages_open;
+        if s.messages_open {
+            crate::messages::seed_form(s);
+            crate::messages::refresh(s);
+        }
+    })
+    .build(&k)
+    .key("messages-toggle");
+
     let new_chat = Button::new(if compact { "New" } else { "New chat" })
         .on_press(|s: &mut State| crate::stream::new_chat(s))
         .build(&k)
@@ -362,6 +379,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .gap(8.0)
                     .child(new_chat)
                     .child(queue_toggle)
+                    .child(messages_toggle)
                     .child(spacer())
                     .child(send),
             )
@@ -382,6 +400,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(runner_badge)
             .child(new_chat)
             .child(queue_toggle)
+            .child(messages_toggle)
             .child(send)
     };
 
@@ -1103,6 +1122,93 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         el().key("queue-drawer-closed").w(0.0).h_full()
     };
 
+    let messages_open = if s.messages_open {
+        let list_body = if s.messages_items.is_empty() {
+            "No messages".into()
+        } else {
+            s.messages_items
+                .iter()
+                .map(|item| item.line())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut drawer = col()
+            .key("messages-drawer")
+            .w_full()
+            .padding(12.0)
+            .gap(8.0)
+            .fill(k.c.bg_base)
+            .border(1.0, k.c.border_muted)
+            .child(text("Agent messages").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+            .child(text(list_body).font(FONT_UI).color(k.c.text_muted))
+            .child(
+                TextInput::new(&s.messages_from)
+                    .placeholder("agent_1")
+                    .label("From")
+                    .width(None)
+                    .height(36.0)
+                    .on_edit(|st: &mut State| &mut st.messages_from)
+                    .build(&k)
+                    .key("messages-from"),
+            )
+            .child(
+                TextInput::new(&s.messages_to)
+                    .placeholder("agent_2")
+                    .label("To")
+                    .width(None)
+                    .height(36.0)
+                    .on_edit(|st: &mut State| &mut st.messages_to)
+                    .build(&k)
+                    .key("messages-to"),
+            )
+            .child(
+                TextInput::new(&s.messages_body)
+                    .placeholder("Message body")
+                    .label("Body")
+                    .width(None)
+                    .height(72.0)
+                    .on_edit(|st: &mut State| &mut st.messages_body)
+                    .on_submit(|st: &mut State, _| crate::messages::send(st))
+                    .build(&k)
+                    .key("messages-body"),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .child(
+                        Button::new("Send")
+                            .on_press(|st: &mut State| crate::messages::send(st))
+                            .build(&k)
+                            .key("messages-send"),
+                    )
+                    .child(
+                        Button::new("Refresh")
+                            .on_press(|st: &mut State| crate::messages::refresh(st))
+                            .build(&k)
+                            .key("messages-refresh"),
+                    )
+                    .child(spacer())
+                    .child(
+                        text(s.messages_status.clone())
+                            .font(FONT_UI)
+                            .color(k.c.text_muted)
+                            .key("messages-status"),
+                    ),
+            );
+        if compact {
+            drawer = drawer.w_full().h(280.0);
+        } else {
+            drawer = drawer.w(300.0).h_full();
+        }
+        drawer
+    } else if compact {
+        el().key("messages-drawer-closed").w_full().h(0.0)
+    } else {
+        el().key("messages-drawer-closed").w(0.0).h_full()
+    };
+
     let body = if compact {
         let mut agent_strip = row()
             .key("agent-strip")
@@ -1260,6 +1366,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(agent_strip)
             .child(el().w_full().h(1.0).fill(k.c.border_muted))
             .child(queue_open)
+            .child(messages_open)
             .child(main_pane.min_h(0.0))
     } else {
         let mut sidebar = col()
@@ -1296,6 +1403,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(el().w(1.0).h_full().fill(k.c.border_muted))
             .child(main_pane.min_w(0.0))
             .child(queue_open)
+            .child(messages_open)
     };
 
     let layer = Vec::new();
