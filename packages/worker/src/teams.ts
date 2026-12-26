@@ -73,6 +73,14 @@ export function findMemoryTeam(id: string): Team | undefined {
   return MEMORY_TEAMS.find((row) => row.id === id);
 }
 
+export function forgetMemoryTeam(id: string): boolean {
+  if (id === "global") return false;
+  const index = MEMORY_TEAMS.findIndex((row) => row.id === id);
+  if (index < 0) return false;
+  MEMORY_TEAMS.splice(index, 1);
+  return true;
+}
+
 export function listMemoryTeams(): Team[] {
   return [...MEMORY_TEAMS].sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -84,11 +92,24 @@ export function resolveTeamId(value: unknown): string {
   return "global";
 }
 
-/** Dev-friendly: empty token on both sides is ok; otherwise exact match. */
+/** Exact match. Empty expected is only valid for the local `global` team. */
 export function joinTokenMatches(expected: string, provided: string | undefined): boolean {
   const got = (provided ?? "").trim();
-  if (!expected) {
+  const want = expected.trim();
+  if (!want) {
     return got.length === 0;
   }
-  return got === expected;
+  return got === want;
+}
+
+/** Non-`global` teams must present a non-empty exact join token. */
+export function joinTokenAllowedForTeam(
+  teamId: string,
+  expected: string,
+  provided: string | undefined,
+): boolean {
+  if (teamId !== "global" && !expected.trim()) {
+    return false;
+  }
+  return joinTokenMatches(expected, provided);
 }

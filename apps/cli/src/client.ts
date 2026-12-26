@@ -6,6 +6,7 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 export type HttpClient = {
   workerUrl: string;
   fetch: FetchLike;
+  operatorToken?: string;
 };
 
 export class CliHttpError extends Error {
@@ -21,15 +22,29 @@ export class CliHttpError extends Error {
   }
 }
 
+/** Marketplace submit/approve/reject are the only routes that require the operator token. */
+export function needsOperatorToken(method: string, path: string): boolean {
+  const pathname = path.split("?")[0] ?? path;
+  if (method === "POST" && pathname === "/v1/marketplace/submissions") return true;
+  return (
+    method === "POST" && /^\/v1\/marketplace\/submissions\/[^/]+\/(approve|reject)$/.test(pathname)
+  );
+}
+
 export async function api<T = unknown>(
   client: HttpClient,
   method: string,
   path: string,
   body?: unknown,
 ): Promise<{ status: number; data: T }> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (client.operatorToken && needsOperatorToken(method, path)) {
+    headers.authorization = `Bearer ${client.operatorToken}`;
+  }
   const res = await client.fetch(`${client.workerUrl}${path}`, {
     method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();

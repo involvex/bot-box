@@ -603,6 +603,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(k.c.bg_base)
         .border(1.0, k.c.border_muted)
         .child(text("Submit for review").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+        .child(
+            TextInput::new(&s.operator_token)
+                .placeholder("BOTBOX_OPERATOR_TOKEN")
+                .label("Operator token")
+                .width(None)
+                .height(36.0)
+                .on_edit(|st: &mut State| &mut st.operator_token)
+                .build(&k)
+                .key("market-operator-token"),
+        )
         .child(submit_cats)
         .child(
             TextInput::new(&s.market_submit_title)

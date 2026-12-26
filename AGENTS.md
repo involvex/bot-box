@@ -20,10 +20,10 @@
 - `bun run --filter @botbox/cli start -- health`
 - `bun run --filter @botbox/cli test`
 - `cargo test -p app` — headless shell + protocol fixture tests
-- `cargo xtask android --abi arm64-v8a` — build APK (no adb; signs with `~/.android/debug.keystore`)
+- `cargo xtask android --abi arm64-v8a` — build APK (no adb; signs with `~/.android/debug.keystore`; `--abi x86_64` also supported)
 - `maestro --help` / `maestro test <flow.yaml>` — Maestro E2E (native Windows install in `~/.local/share/maestro`, shim `~/.local/bin/maestro.cmd`)
 - `bun run test:e2e` — Maestro smoke flows in `.maestro/` (offline-safe set; artifacts in `target/maestro-output/`; no chat round-trip until the worker is phone-reachable)
-- Tag `v*` runs `.github/workflows/release.yml` (desktop `bot-box-desktop` + Android APK). To rebuild assets for an existing tag after a workflow fix: `gh workflow run Release --ref main -f tag=v0.1.0`
+- Tag `v*` runs `.github/workflows/release.yml` (desktop binaries + Android arm64-v8a and x86_64 APKs). To rebuild assets for an existing tag after a workflow fix: `gh workflow run Release --ref main -f tag=v0.1.0`
 
 ## Layout
 
@@ -34,7 +34,7 @@
 - `packages/worker` — Cloudflare Worker (D1, SessionHub DO, SSE)
 - `packages/runner` — outbound WS daemon, local gateway, approval queue
 - `apps/web` — pairing + health only
-- `apps/cli` — `botbox` operator CLI (`--json`, `--team`; teams/files/market/queue/chat)
+- `apps/cli` — `botbox` operator CLI (`--json`, `--team`, `--token`; teams/files/market/queue/chat)
 - `apps/desktop` / `apps/mobile` — Bun wrappers for rune / xtask
 - `xtask` — cross-platform APK packager
 - `.agents/skills` — project agent skills
@@ -72,8 +72,8 @@
 - Provider drivers: `openai-compatible`, `opencode-workspace`, `cli-process` (`BOTBOX_CLI_PROVIDER`; JSON stdin → text stdout), `acp` (`BOTBOX_ACP_PROVIDER`; stdio ACP JSON-RPC).
 - Cloud `resolveSecret` only reads the provider key allowlist (`OPENAI_API_KEY`, `KILO_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `CUSTOM_API_KEY`); cloud base URLs must be HTTPS or loopback/LAN HTTP. `RUNNER_TOKEN` is never a provider secret.
 - Desktop chrome is `App::titlebar` plus a `.window_drag()` band padded by `Cx::chrome_insets`. This Rune pin exposes `NativeView` / `El::native_view` (Windows Pair tab uses it).
-- Marketplace: `GET/POST /v1/marketplace/listings…` — agent templates clone a D1 agent row; plugin listings require `{ agentId }` and forward `plugin_install` so the runner writes `.opencode/plugins/<slug>/`; skill listings require `{ agentId }` and forward `skill_install` so the runner writes `.opencode/skills/<slug>/`. Submissions: `POST/GET /v1/marketplace/submissions` plus `…/:id/approve|reject`; Approve inserts into `marketplace_listings`.
-- Team tunnels: `GET/POST /v1/teams`, `GET /v1/teams/:id`, `POST …/rotate-token`. Runner connects to `/v1/runner/ws?team=<id>` with Bearer join token (`BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`). One active runner per team SessionHub (replace-on-connect). Chat/queue/files/install take optional `teamId` (default `global`). Mint tokens in `apps/web`; Rune toolbar selects the team.
+- Marketplace: `GET/POST /v1/marketplace/listings…` — agent templates clone a D1 agent row; plugin listings require `{ agentId }` and forward `plugin_install` so the runner writes `.opencode/plugins/<slug>/`; skill listings require `{ agentId }` and forward `skill_install` so the runner writes `.opencode/skills/<slug>/`. Submissions: `GET /v1/marketplace/submissions` stays open; `POST /v1/marketplace/submissions` plus `…/:id/approve|reject` require `Authorization: Bearer` matching `BOTBOX_OPERATOR_TOKEN` (fail closed if unset). CLI: `botbox --token` or `BOTBOX_OPERATOR_TOKEN`. Shell Market tab has an Operator token field. Approve inserts into `marketplace_listings`. Install/list stay open.
+- Team tunnels: `GET/POST /v1/teams`, `GET/DELETE /v1/teams/:id`, `POST …/rotate-token`. Non-`global` teams require a non-empty exact join token. Rotate and delete close the active runner socket (`/runner/disconnect`). `global` cannot be deleted. Runner connects to `/v1/runner/ws?team=<id>` with Bearer join token (`BOTBOX_TEAM_ID` + `BOTBOX_RUNNER_TOKEN`). One active runner per team SessionHub (replace-on-connect). Chat/queue/files/install take optional `teamId` (default `global`). Mint and delete teams in `apps/web`; Rune toolbar selects the team (`Refresh teams` reloads the strip).
 - Prompt bar is `rune_kit::TextInput` bound to `State.prompt` (`TextEdit`). Send / Return refuse an empty prompt instead of inventing a canned sentence.
 - OpenCode ask mode: permission prompts become pending queue items; Approve/Reject hits `POST /v1/queues/:id/approve|reject`, the runner replies with `once`/`reject`. `GET /v1/queues?status=&teamId=` lists D1 `tasks` (runner `queue_status` events are persisted); `botbox queue list` and the Rune drawer reload pending items on startup, team switch, and screen change.
 - Pairing: `POST /v1/pair` mints a short-lived code; `POST /v1/pair/complete` requires the code to exist, be unexpired, and unused, then marks it used. Replay returns 400/404.
@@ -82,7 +82,7 @@
 
 ## Current work
 
-- See [Roadmap.md](Roadmap.md). Hybrid cut; R2 parked under Blocked.
+- See [Roadmap.md](Roadmap.md). Hygiene Now cut landed (team tokens, review-queue auth, x86_64 APK); Later items wait. R2 parked under Blocked.
 
 ## Learned preferences
 

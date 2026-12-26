@@ -243,11 +243,17 @@ describe("marketplace routes", () => {
 });
 
 describe("marketplace review queue", () => {
+  const operatorToken = "test-operator-token";
   const env = {
     BOTBOX_ENV: "test",
+    BOTBOX_OPERATOR_TOKEN: operatorToken,
     DB: undefined,
     SESSION_HUB: undefined,
   } as never;
+  const operatorHeaders = {
+    authorization: `Bearer ${operatorToken}`,
+    "content-type": "application/json",
+  };
 
   test("createSubmission builds a pending agent row", () => {
     const submission = createSubmission({
@@ -269,6 +275,7 @@ describe("marketplace review queue", () => {
     const submit = await worker.fetch(
       new Request("http://localhost/v1/marketplace/submissions", {
         method: "POST",
+        headers: operatorHeaders,
         body: JSON.stringify({
           slug: "cite-lite",
           title: "Cite lite",
@@ -294,6 +301,7 @@ describe("marketplace review queue", () => {
     const approve = await worker.fetch(
       new Request(`http://localhost/v1/marketplace/submissions/${created.id}/approve`, {
         method: "POST",
+        headers: operatorHeaders,
         body: "{}",
       }),
       env,
@@ -319,6 +327,7 @@ describe("marketplace review queue", () => {
     const submit = await worker.fetch(
       new Request("http://localhost/v1/marketplace/submissions", {
         method: "POST",
+        headers: operatorHeaders,
         body: JSON.stringify({
           slug: "queue-lite",
           title: "Queue lite",
@@ -338,6 +347,7 @@ describe("marketplace review queue", () => {
     const reject = await worker.fetch(
       new Request(`http://localhost/v1/marketplace/submissions/${created.id}/reject`, {
         method: "POST",
+        headers: operatorHeaders,
         body: "{}",
       }),
       env,
@@ -352,6 +362,7 @@ describe("marketplace review queue", () => {
     const res = await worker.fetch(
       new Request("http://localhost/v1/marketplace/submissions", {
         method: "POST",
+        headers: operatorHeaders,
         body: JSON.stringify({
           slug: "research-desk",
           title: "Dup",
@@ -364,6 +375,82 @@ describe("marketplace review queue", () => {
       env,
     );
     expect(res.status).toBe(409);
+  });
+
+  test("unauthenticated approve returns 401 while list and install stay open", async () => {
+    clearMemory();
+    const submit = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/submissions", {
+        method: "POST",
+        headers: operatorHeaders,
+        body: JSON.stringify({
+          slug: "auth-lite",
+          title: "Auth lite",
+          summary: "Needs operator token",
+          category: "agents",
+          instructions: "Keep notes.",
+          defaultProviderProfileId: "profile_openai",
+        }),
+      }),
+      env,
+    );
+    expect(submit.status).toBe(201);
+    const created = (await submit.json()) as { id: string };
+
+    const denied = await worker.fetch(
+      new Request(`http://localhost/v1/marketplace/submissions/${created.id}/approve`, {
+        method: "POST",
+        body: "{}",
+      }),
+      env,
+    );
+    expect(denied.status).toBe(401);
+
+    const pending = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/submissions?status=pending"),
+      env,
+    );
+    expect(pending.status).toBe(200);
+
+    const listings = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/listings"),
+      env,
+    );
+    expect(listings.status).toBe(200);
+
+    const install = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/listings/research-desk/install", {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+      env,
+    );
+    expect(install.status).toBe(201);
+  });
+
+  test("missing operator token fails closed", async () => {
+    clearMemory();
+    const closedEnv = {
+      BOTBOX_ENV: "test",
+      DB: undefined,
+      SESSION_HUB: undefined,
+    } as never;
+    const res = await worker.fetch(
+      new Request("http://localhost/v1/marketplace/submissions", {
+        method: "POST",
+        headers: operatorHeaders,
+        body: JSON.stringify({
+          slug: "closed-lite",
+          title: "Closed",
+          summary: "Closed",
+          category: "agents",
+          instructions: "x",
+          defaultProviderProfileId: "profile_openai",
+        }),
+      }),
+      closedEnv,
+    );
+    expect(res.status).toBe(401);
   });
 });
 

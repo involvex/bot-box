@@ -13,6 +13,7 @@ export type Env = {
   XAI_API_KEY?: string;
   CUSTOM_API_KEY?: string;
   RUNNER_TOKEN?: string;
+  BOTBOX_OPERATOR_TOKEN?: string;
 };
 
 type ClientSocket = WebSocket;
@@ -62,6 +63,17 @@ export class SessionHub implements DurableObject {
         runnerId: this.runnerId,
         status: this.runner ? "connected" : "disconnected",
       } satisfies BotBoxEvent);
+    }
+    if (url.pathname === "/runner/disconnect" && request.method === "POST") {
+      const reason = url.searchParams.get("reason")?.trim() || "disconnected";
+      if (this.runner) {
+        try {
+          this.runner.close(4001, reason);
+        } catch {
+          /* already closed */
+        }
+      }
+      return Response.json({ ok: true });
     }
     if (url.pathname === "/runner/forward" && request.method === "POST") {
       if (!this.runner) {

@@ -10,6 +10,7 @@ describe("parseArgs", () => {
     );
     expect(parsed.flags.json).toBe(true);
     expect(parsed.flags.team).toBe("ops");
+    expect(parsed.flags.token).toBe("");
     expect(parsed.positionals).toEqual(["files", "put"]);
     expect(parsed.options.agent).toBe("agent_1");
     expect(parsed.options.name).toBe("a.txt");
@@ -22,6 +23,13 @@ describe("parseArgs", () => {
     });
     expect(parsed.flags.team).toBe("team-a");
     expect(parsed.flags.workerUrl).toBe("http://w");
+  });
+
+  test("reads --token and BOTBOX_OPERATOR_TOKEN", () => {
+    const fromFlag = parseArgs(["--token", "op-secret", "health"], {});
+    expect(fromFlag.flags.token).toBe("op-secret");
+    const fromEnv = parseArgs(["health"], { BOTBOX_OPERATOR_TOKEN: "env-secret" });
+    expect(fromEnv.flags.token).toBe("env-secret");
   });
 });
 
@@ -96,6 +104,42 @@ describe("runCli", () => {
     });
     expect(code).toBe(0);
     expect(bodies[0]).toEqual({ teamId: "ops" });
+  });
+
+  test("market approve sends operator bearer token", async () => {
+    const headers: Array<Record<string, string> | undefined> = [];
+    const code = await runCli(["--token", "op-secret", "market", "approve", "sub_1"], {
+      fetch: async (_input, init) => {
+        headers.push(init?.headers as Record<string, string> | undefined);
+        return new Response(
+          JSON.stringify({
+            submission: { id: "sub_1", status: "approved" },
+            listing: { slug: "x" },
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      },
+      stdout: () => {},
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(headers[0]?.authorization).toBe("Bearer op-secret");
+  });
+
+  test("operator token stays off open CLI routes", async () => {
+    const headers: Array<Record<string, string> | undefined> = [];
+    const code = await runCli(["--token", "op-secret", "--json", "teams", "list"], {
+      fetch: async (_input, init) => {
+        headers.push(init?.headers as Record<string, string> | undefined);
+        return new Response(JSON.stringify({ items: [] }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+      stdout: () => {},
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(headers[0]?.authorization).toBeUndefined();
   });
 
   test("unknown command exits 2", async () => {

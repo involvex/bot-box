@@ -466,12 +466,14 @@ pub fn submit(state: &mut State) {
     };
     set_busy(true);
     state.market_status = "Submitting…".into();
+    let operator_token = state.operator_token.text.trim().to_string();
     std::thread::spawn(move || {
-        match http_json(
+        match http_json_auth(
             &endpoint,
             "POST",
             "/v1/marketplace/submissions",
             Some(payload.as_bytes()),
+            Some(operator_token.as_str()),
         ) {
             Ok(raw) => match serde_json::from_str::<SubmissionDto>(&raw) {
                 Ok(item) => note(MarketNote::Submitted(MarketSubmission {
@@ -527,8 +529,15 @@ fn review_submission(state: &mut State, submission_id: String, action: &str) {
         encode_path_segment(&submission_id)
     );
     let approve = action == "approve";
+    let operator_token = state.operator_token.text.trim().to_string();
     std::thread::spawn(move || {
-        match http_json(&endpoint, "POST", &path, Some(b"{}")) {
+        match http_json_auth(
+            &endpoint,
+            "POST",
+            &path,
+            Some(b"{}"),
+            Some(operator_token.as_str()),
+        ) {
             Ok(raw) => {
                 let dto = if approve {
                     #[derive(Deserialize)]
@@ -681,6 +690,27 @@ fn http_json(
     path: &str,
     body: Option<&[u8]>,
 ) -> Result<String, String> {
+    http_json_auth(endpoint, method, path, body, None)
+}
+
+fn operator_auth_header(token: Option<&str>) -> String {
+    let Some(raw) = token else {
+        return String::new();
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|byte| byte < 0x20) {
+        return String::new();
+    }
+    format!("Authorization: Bearer {trimmed}\r\n")
+}
+
+fn http_json_auth(
+    endpoint: &WorkerEndpoint,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    bearer: Option<&str>,
+) -> Result<String, String> {
     let addr = format!("{}:{}", endpoint.host, endpoint.port);
     let mut targets = addr.to_socket_addrs().map_err(|err| err.to_string())?;
     let target = targets.next().ok_or("worker address did not resolve")?;
@@ -695,8 +725,9 @@ fn http_json(
 
     let payload = body.unwrap_or(b"");
     let host_header = format!("{}:{}", endpoint.host, endpoint.port);
+    let auth_header = operator_auth_header(bearer);
     let header = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nAccept: application/json\r\n{auth_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
         payload.len()
     );
     stream
@@ -788,5 +819,16 @@ mod tests {
     fn slugify_title() {
         assert_eq!(slugify("Desk Notes"), "desk-notes");
         assert_eq!(slugify("  Cite!! Lite  "), "cite-lite");
+    }
+
+    #[test]
+    fn operator_header_skips_empty_or_control_tokens() {
+        assert!(operator_auth_header(None).is_empty());
+        assert!(operator_auth_header(Some("")).is_empty());
+        assert!(operator_auth_header(Some("bad\ntoken")).is_empty());
+        assert_eq!(
+            operator_auth_header(Some(" op-secret ")),
+            "Authorization: Bearer op-secret\r\n"
+        );
     }
 }

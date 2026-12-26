@@ -78,6 +78,8 @@ pub struct State {
     pub market_submit_title: TextEdit,
     pub market_submit_summary: TextEdit,
     pub market_submit_body: TextEdit,
+    /// Operator token for marketplace submit/approve/reject (`BOTBOX_OPERATOR_TOKEN`).
+    pub operator_token: TextEdit,
     pub team_id: String,
     pub teams: Vec<teams::TeamEntry>,
     pub team_status: String,
@@ -175,6 +177,7 @@ impl Default for State {
             market_submit_title: TextEdit::new(""),
             market_submit_summary: TextEdit::new(""),
             market_submit_body: TextEdit::new(""),
+            operator_token: TextEdit::new(""),
             team_id: "global".into(),
             teams: vec![teams::TeamEntry {
                 id: "global".into(),
@@ -252,6 +255,12 @@ pub fn init_state() -> State {
     if let Ok(url) = std::env::var("BOTBOX_PAIRING_URL") {
         if stream::parse_worker_url(&url).is_ok() {
             state.pairing_url = url;
+        }
+    }
+    if let Ok(token) = std::env::var("BOTBOX_OPERATOR_TOKEN") {
+        let trimmed = token.trim();
+        if !trimmed.is_empty() {
+            state.operator_token = TextEdit::new(trimmed);
         }
     }
     #[cfg(windows)]
@@ -454,6 +463,23 @@ mod tests {
         assert!(rt.find("agent-remove").is_some());
         assert!(rt.find("agent-label").is_some());
         assert!(rt.find("agent-workspace").is_some());
+    }
+
+    #[test]
+    fn market_pane_shows_operator_token_field() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        let (x, y) = rt.find("nav-market").expect("nav-market");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.screen, 1);
+        assert!(rt.find("market-operator-token").is_some());
     }
 
     #[test]
