@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import worker from "../src/index.ts";
-import { createTeam, joinTokenMatches, resetMemoryTeams, resolveTeamId } from "../src/teams.ts";
+import {
+  createTeam,
+  joinTokenAllowedForTeam,
+  joinTokenMatches,
+  rememberTeam,
+  resetMemoryTeams,
+  resolveTeamId,
+} from "../src/teams.ts";
 
 describe("team helpers", () => {
   test("resolveTeamId defaults to global", () => {
@@ -14,6 +21,12 @@ describe("team helpers", () => {
     expect(joinTokenMatches("secret", "secret")).toBe(true);
   });
 
+  test("non-global teams reject an empty join token", () => {
+    expect(joinTokenAllowedForTeam("team-ops", "", "")).toBe(false);
+    expect(joinTokenAllowedForTeam("team-ops", "secret", "secret")).toBe(true);
+    expect(joinTokenAllowedForTeam("global", "", "")).toBe(true);
+  });
+
   test("createTeam mints a token", () => {
     const team = createTeam({ label: "Ops desk" });
     expect(team.id).toBe("team-ops-desk");
@@ -22,6 +35,7 @@ describe("team helpers", () => {
 });
 
 describe("team routes", () => {
+  const hubCalls: string[] = [];
   const env = {
     BOTBOX_ENV: "test",
     DB: undefined,
@@ -33,6 +47,7 @@ describe("team routes", () => {
         return {
           fetch: async (input: Request | string) => {
             const url = typeof input === "string" ? input : input.url;
+            hubCalls.push(`${id} ${url}`);
             if (url.includes("/runner/status")) {
               return Response.json({
                 type: "runner_status",
@@ -113,5 +128,80 @@ describe("team routes", () => {
       env,
     );
     expect(res.status).toBe(401);
+  });
+
+  test("runner ws rejects empty token on a non-global team", async () => {
+    resetMemoryTeams();
+    rememberTeam({
+      id: "team-empty",
+      label: "Empty",
+      joinToken: "",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    const res = await worker.fetch(
+      new Request("http://localhost/v1/runner/ws?team=team-empty"),
+      env,
+    );
+    expect(res.status).toBe(401);
+  });
+
+  test("rotate closes the runner and the old token cannot rejoin", async () => {
+    resetMemoryTeams();
+    hubCalls.length = 0;
+    const created = await worker.fetch(
+      new Request("http://localhost/v1/teams", {
+        method: "POST",
+        body: JSON.stringify({ label: "Rotate me", id: "team-rotate" }),
+      }),
+      env,
+    );
+    const team = (await created.json()) as { id: string; joinToken: string };
+    const rotatedRes = await worker.fetch(
+      new Request(`http://localhost/v1/teams/${team.id}/rotate-token`, { method: "POST" }),
+      env,
+    );
+    expect(rotatedRes.status).toBe(200);
+    const rotated = (await rotatedRes.json()) as { joinToken: string };
+    expect(rotated.joinToken).not.toBe(team.joinToken);
+    expect(hubCalls.some((call) => call.includes("/runner/disconnect"))).toBe(true);
+
+    const oldJoin = await worker.fetch(
+      new Request(`http://localhost/v1/runner/ws?team=${team.id}`, {
+        headers: { authorization: `Bearer ${team.joinToken}` },
+      }),
+      env,
+    );
+    expect(oldJoin.status).toBe(401);
+  });
+
+  test("delete removes a team and refuses global", async () => {
+    resetMemoryTeams();
+    hubCalls.length = 0;
+    await worker.fetch(
+      new Request("http://localhost/v1/teams", {
+        method: "POST",
+        body: JSON.stringify({ label: "Gone", id: "team-gone" }),
+      }),
+      env,
+    );
+    const del = await worker.fetch(
+      new Request("http://localhost/v1/teams/team-gone", { method: "DELETE" }),
+      env,
+    );
+    expect(del.status).toBe(200);
+    expect(hubCalls.some((call) => call.includes("/runner/disconnect"))).toBe(true);
+
+    const listed = await worker.fetch(new Request("http://localhost/v1/teams"), env);
+    const body = (await listed.json()) as { items: { id: string }[] };
+    expect(body.items.some((item) => item.id === "team-gone")).toBe(false);
+
+    const missing = await worker.fetch(new Request("http://localhost/v1/teams/team-gone"), env);
+    expect(missing.status).toBe(404);
+
+    const globalDel = await worker.fetch(
+      new Request("http://localhost/v1/teams/global", { method: "DELETE" }),
+      env,
+    );
+    expect(globalDel.status).toBe(400);
   });
 });

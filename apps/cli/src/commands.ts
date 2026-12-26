@@ -11,7 +11,7 @@ export type Printer = {
 export const USAGE = `botbox — operator CLI for the Bot-Box worker
 
 Usage:
-  botbox [--json] [--team <id>] [--worker-url <url>] <command> ...
+  botbox [--json] [--team <id>] [--token <token>] [--worker-url <url>] <command> ...
 
 Commands:
   health
@@ -20,14 +20,14 @@ Commands:
   pair
   pair-complete <code>
   runner-status
-  teams list|create|get <id>|rotate <id>
+  teams list|create|get <id>|rotate <id>|delete <id>
   files list [--agent ID] [--prefix PATH]|cat|put [--data|--file] [--sync]|pull
   market list|get <id>|install <id>|submit|submissions|approve <id>|reject <id>
   queue list [--status pending]|create|approve <taskId>|reject <taskId>
   chat --agent <id> --provider <profileId> --message <text>
   msg --from <id> --to <id> --body <text>
 
-Env: BOTBOX_WORKER_URL, BOTBOX_TEAM_ID
+Env: BOTBOX_WORKER_URL, BOTBOX_TEAM_ID, BOTBOX_OPERATOR_TOKEN
 `;
 
 function print(flags: GlobalFlags, printer: Printer, value: unknown) {
@@ -185,8 +185,18 @@ async function teamsCommand(
       print(flags, printer, data);
       return 0;
     }
+    case "delete": {
+      const id = rest[0] ?? optString(options, "id");
+      if (!id) {
+        printer.err("usage: botbox teams delete <id>");
+        return 2;
+      }
+      const { data } = await api(client, "DELETE", `/v1/teams/${encodeURIComponent(id)}`);
+      print(flags, printer, data);
+      return 0;
+    }
     default:
-      printer.err("usage: botbox teams list|create|get|rotate");
+      printer.err("usage: botbox teams list|create|get|rotate|delete");
       return 2;
   }
 }

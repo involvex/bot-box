@@ -5,6 +5,7 @@ node_modules
 .botbox-workspaces
 .env
 .env.local
+.dev.vars
 .wrangler
 /.idea
 *.iml

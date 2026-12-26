@@ -78,7 +78,8 @@ import { SessionHub, type Env } from "./session-hub.ts";
 import {
   createTeam,
   findMemoryTeam,
-  joinTokenMatches,
+  forgetMemoryTeam,
+  joinTokenAllowedForTeam,
   listMemoryTeams,
   rememberTeam,
   resolveTeamId,
@@ -159,15 +160,54 @@ async function persistTeam(env: Env, team: Team): Promise<void> {
   }
 }
 
+async function deleteTeam(env: Env, id: string): Promise<boolean> {
+  const teamId = assertTeamId(id);
+  if (teamId === "global") return false;
+  let existed = false;
+  try {
+    const row = await env.DB.prepare(`SELECT id FROM teams WHERE id = ?`)
+      .bind(teamId)
+      .first<{ id: string }>();
+    if (row) {
+      existed = true;
+      await env.DB.prepare(`DELETE FROM teams WHERE id = ?`).bind(teamId).run();
+    }
+  } catch {
+    /* D1 unbound */
+  }
+  if (forgetMemoryTeam(teamId)) existed = true;
+  return existed;
+}
+
+async function closeTeamRunner(env: Env, teamId: string, reason: string): Promise<void> {
+  try {
+    await hubStub(env, teamId).fetch(
+      `https://hub/runner/disconnect?reason=${encodeURIComponent(reason)}`,
+      { method: "POST" },
+    );
+  } catch {
+    /* hub optional in unit tests */
+  }
+}
+
 async function verifyRunnerJoin(env: Env, teamId: string, token: string): Promise<boolean> {
   const team = await getTeam(env, teamId);
   if (!team) return false;
-  if (joinTokenMatches(team.joinToken, token)) return true;
+  if (joinTokenAllowedForTeam(teamId, team.joinToken, token)) return true;
   // Legacy global env token still accepted for the default team.
   if (teamId === "global" && env.RUNNER_TOKEN && token === env.RUNNER_TOKEN) {
     return true;
   }
   return false;
+}
+
+function requireOperator(env: Env, request: Request): Response | null {
+  const expected = (env.BOTBOX_OPERATOR_TOKEN ?? "").trim();
+  const got = bearerToken(request);
+  if (!expected || got !== expected) {
+    return json({ error: "unauthorized" }, { status: 401 });
+  }
+  return null;
 }
 
 async function resolveSecret(env: Env, secretName: string): Promise<string | undefined> {
@@ -710,12 +750,29 @@ export default {
       return json({ ...team, runnerId, runnerStatus });
     }
 
+    if (teamMatch && request.method === "DELETE") {
+      let teamId: string;
+      try {
+        teamId = assertTeamId(decodeURIComponent(teamMatch[1]!));
+      } catch {
+        return json({ error: "invalid_team_id" }, { status: 400 });
+      }
+      if (teamId === "global") {
+        return json({ error: "cannot_delete_global" }, { status: 400 });
+      }
+      const existed = await deleteTeam(env, teamId);
+      if (!existed) return json({ error: "not_found" }, { status: 404 });
+      await closeTeamRunner(env, teamId, "team_deleted");
+      return json({ ok: true, id: teamId });
+    }
+
     const rotateMatch = path.match(/^\/v1\/teams\/([^/]+)\/rotate-token$/);
     if (rotateMatch && request.method === "POST") {
       const team = await getTeam(env, decodeURIComponent(rotateMatch[1]!));
       if (!team) return json({ error: "not_found" }, { status: 404 });
       const rotated = rotateTeamToken(team);
       await persistTeam(env, rotated);
+      await closeTeamRunner(env, team.id, "token_rotated");
       return json(rotated);
     }
 
@@ -1259,6 +1316,8 @@ export default {
     }
 
     if (path === "/v1/marketplace/submissions" && request.method === "POST") {
+      const denied = requireOperator(env, request);
+      if (denied) return denied;
       const body = await request.json().catch(() => null);
       if (!isMarketplaceSubmitRequest(body)) {
         return json({ error: "invalid_submission" }, { status: 400 });
@@ -1289,6 +1348,8 @@ export default {
 
     const approveMatch = path.match(/^\/v1\/marketplace\/submissions\/([^/]+)\/approve$/);
     if (approveMatch && request.method === "POST") {
+      const denied = requireOperator(env, request);
+      if (denied) return denied;
       const submission = await getSubmission(env, decodeURIComponent(approveMatch[1]!));
       if (!submission) return json({ error: "not_found" }, { status: 404 });
       let approved;
@@ -1308,6 +1369,8 @@ export default {
 
     const rejectMatch = path.match(/^\/v1\/marketplace\/submissions\/([^/]+)\/reject$/);
     if (rejectMatch && request.method === "POST") {
+      const denied = requireOperator(env, request);
+      if (denied) return denied;
       const submission = await getSubmission(env, decodeURIComponent(rejectMatch[1]!));
       if (!submission) return json({ error: "not_found" }, { status: 404 });
       let rejected;

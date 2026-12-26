@@ -22,6 +22,7 @@ export async function runCli(
       {
         workerUrl: parsed.flags.workerUrl,
         fetch: opts?.fetch ?? fetch,
+        operatorToken: parsed.flags.token || undefined,
       },
       {
         out: (value) => stdout(typeof value === "string" ? value : String(value)),

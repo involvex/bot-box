@@ -5,6 +5,7 @@ export type GlobalFlags = {
   team: string;
   workerUrl: string;
   help: boolean;
+  token: string;
 };
 
 export type ParsedArgs = {
@@ -24,6 +25,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
     team: env.BOTBOX_TEAM_ID?.trim() || "global",
     workerUrl: (env.BOTBOX_WORKER_URL ?? "http://127.0.0.1:8787").replace(/\/$/, ""),
     help: false,
+    token: env.BOTBOX_OPERATOR_TOKEN?.trim() ?? "",
   };
   const positionals: string[] = [];
   const options: Record<string, string | boolean> = {};
@@ -54,11 +56,15 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
       continue;
     }
 
-    if (!sawCommand && (key === "team" || key === "worker-url" || key === "url")) {
+    if (
+      !sawCommand &&
+      (key === "team" || key === "worker-url" || key === "url" || key === "token")
+    ) {
       const value = inline ?? argv[i + 1];
       if (!value || value.startsWith("-")) throw new Error(`missing value for --${key}`);
       if (inline === undefined) i += 1;
       if (key === "team") flags.team = value;
+      else if (key === "token") flags.token = value;
       else flags.workerUrl = value.replace(/\/$/, "");
       i += 1;
       continue;

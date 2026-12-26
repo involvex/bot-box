@@ -6,6 +6,7 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 export type HttpClient = {
   workerUrl: string;
   fetch: FetchLike;
+  operatorToken?: string;
 };
 
 export class CliHttpError extends Error {
@@ -27,9 +28,12 @@ export async function api<T = unknown>(
   path: string,
   body?: unknown,
 ): Promise<{ status: number; data: T }> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (client.operatorToken) headers.authorization = `Bearer ${client.operatorToken}`;
   const res = await client.fetch(`${client.workerUrl}${path}`, {
     method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();

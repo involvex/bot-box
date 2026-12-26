@@ -43,7 +43,7 @@ const html = `<!doctype html>
       <button id="team-create">Create team</button>
       <button id="team-refresh" class="secondary">Refresh teams</button>
     </div>
-    <pre id="team-out">No teams loaded yet.</pre>
+    <div id="team-out">No teams loaded yet.</div>
   </main>
   <script>
     const workerUrl = ${JSON.stringify(workerUrl)};
@@ -77,13 +77,32 @@ const html = `<!doctype html>
         const res = await fetch(workerUrl + '/v1/teams');
         const data = await res.json();
         const items = data.items || [];
+        teamOut.replaceChildren();
         if (!items.length) {
           teamOut.textContent = 'No teams.';
           return;
         }
-        teamOut.textContent = items.map((team) => {
-          return '# ' + team.label + ' (' + team.id + ')\\n' + runnerSnippet(team);
-        }).join('\\n\\n');
+        for (const team of items) {
+          const block = document.createElement('pre');
+          block.textContent = '# ' + team.label + ' (' + team.id + ')\\n' + runnerSnippet(team);
+          teamOut.appendChild(block);
+          if (team.id !== 'global') {
+            const del = document.createElement('button');
+            del.className = 'secondary';
+            del.textContent = 'Delete ' + team.label;
+            del.onclick = async () => {
+              const gone = await fetch(workerUrl + '/v1/teams/' + encodeURIComponent(team.id), {
+                method: 'DELETE',
+              });
+              if (!gone.ok) {
+                teamOut.textContent = 'Failed to delete ' + team.id + ': ' + gone.status;
+                return;
+              }
+              await refreshTeams();
+            };
+            teamOut.appendChild(del);
+          }
+        }
       } catch (err) {
         teamOut.textContent = 'Failed to load teams: ' + err;
       }

@@ -54,15 +54,25 @@ jobs:
           path: ${{ matrix.asset }}
 
   android:
-    name: Android arm64-v8a
+    name: Android ${{ matrix.abi }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            rust_target: aarch64-linux-android
+            artifact: bot-box-android-arm64-v8a
+          - abi: x86_64
+            rust_target: x86_64-linux-android
+            artifact: bot-box-android-x86_64
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.rust_target }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -79,11 +89,11 @@ jobs:
           echo "$HOME/kotlinc/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@v2
       - name: Build APK
-        run: cargo xtask android --abi arm64-v8a --release
+        run: cargo xtask android --abi ${{ matrix.abi }} --release
       - uses: actions/upload-artifact@v4
         with:
-          name: bot-box-android-arm64-v8a
-          path: target/android/app/arm64-v8a/*.apk
+          name: ${{ matrix.artifact }}
+          path: target/android/app/${{ matrix.abi }}/*.apk
 
   publish:
     name: GitHub Release
