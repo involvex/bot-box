@@ -23,7 +23,7 @@ Commands:
   teams list|create|get <id>|rotate <id>
   files list [--agent ID] [--prefix PATH]|cat|put [--data|--file] [--sync]|pull
   market list|get <id>|install <id>|submit|submissions|approve <id>|reject <id>
-  queue create|approve <taskId>|reject <taskId>
+  queue list [--status pending]|create|approve <taskId>|reject <taskId>
   chat --agent <id> --provider <profileId> --message <text>
   msg --from <id> --to <id> --body <text>
 
@@ -404,6 +404,14 @@ async function queueCommand(
   teamBody: { teamId: string },
 ): Promise<number> {
   switch (sub) {
+    case "list": {
+      const status = optString(options, "status");
+      const params = new URLSearchParams({ teamId: flags.team });
+      if (status) params.set("status", status);
+      const { data } = await api(client, "GET", `/v1/queues?${params.toString()}`);
+      print(flags, printer, data);
+      return 0;
+    }
     case "create": {
       const agentId = optString(options, "agent") ?? "agent_1";
       const detail = optString(options, "detail") ?? "";
@@ -428,7 +436,7 @@ async function queueCommand(
       return 0;
     }
     default:
-      printer.err("usage: botbox queue create|approve|reject");
+      printer.err("usage: botbox queue list|create|approve|reject");
       return 2;
   }
 }

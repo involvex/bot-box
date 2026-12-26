@@ -1,6 +1,7 @@
 import type { BotBoxEvent } from "@botbox/protocol";
 import { appendChatTurn } from "./chat-turns.ts";
 import { persistFileMeta, runnerFramesForForward } from "./files.ts";
+import { persistQueueStatus } from "./queues.ts";
 
 export type Env = {
   DB: D1Database;
@@ -51,6 +52,7 @@ export class SessionHub implements DurableObject {
     }
     if (url.pathname === "/broadcast" && request.method === "POST") {
       const event = (await request.json()) as BotBoxEvent;
+      this.persistQueueEvent(event);
       this.broadcast(event);
       return Response.json({ ok: true });
     }
@@ -168,6 +170,7 @@ export class SessionHub implements DurableObject {
         if (event.type === "file_meta") {
           this.state.waitUntil(persistFileMeta(this.env.DB, event).catch(() => {}));
         }
+        this.persistQueueEvent(event);
         this.trackAssistantTurn(event);
         this.broadcast(event);
       } catch {
@@ -188,6 +191,12 @@ export class SessionHub implements DurableObject {
       });
     });
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private persistQueueEvent(event: BotBoxEvent) {
+    if (event.type !== "queue_status") return;
+    const teamId = this.state.id.name?.trim() || "global";
+    this.state.waitUntil(persistQueueStatus(this.env.DB, event, teamId).catch(() => {}));
   }
 
   broadcast(event: BotBoxEvent) {
