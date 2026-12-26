@@ -6,7 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "bot-box"
-database_id = "00000000-0000-0000-0000-000000000001"
+database_id = "46e826a6-4d08-473f-998a-20ea48671c2c"
 migrations_dir = "migrations"
 
 [durable_objects]

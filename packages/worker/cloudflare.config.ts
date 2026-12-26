@@ -10,7 +10,7 @@ export default defineConfig({
       BOTBOX_ENV: bindings.text("dev"),
       DB: bindings.d1({
         name: "bot-box",
-        id: "00000000-0000-0000-0000-000000000001",
+        id: "46e826a6-4d08-473f-998a-20ea48671c2c",
       }),
       SESSION_HUB: bindings.durableObject({
         worker: "bot-box-worker",
@@ -19,7 +19,7 @@ export default defineConfig({
     },
     exports: {
       SessionHub: exports.durableObject({
-        storage: "legacy-kv",
+        storage: "sqlite",
       }),
     },
   },
