@@ -8,7 +8,8 @@
 - `bun run check` — turbo `bun check` typecheck across JS packages
 - `bun run smoke` — local hybrid smoke (wrangler worker + runner + `/v1/health` + connected team)
 - `bun run fmt` / `bun run fmt:check` / `bun run lint` — format via `bunfig.toml` `[fmt]` (`lint` = `fmt --check`; no ESLint yet)
-- `rune check --pins-only` — identical Rune URL + rev
+- `rune check --pins-only` — identical Rune URL + rev (uses `.rune-pin.json` when present)
+- `rune pins sync --rev <sha>` — rewrite Rune pins/patches and write `.rune-pin.json`
 - `rune check` — pins + `cargo check`
 - `rune dev` — desktop hot reload / watch-and-restart
 - `bun run --filter @botbox/protocol test`
@@ -41,7 +42,7 @@
 
 ## Conventions
 
-- Keep `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry on one URL + rev.
+- Keep `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry on one URL + rev. Commit `.rune-pin.json` so `rune check` reads that rev's required patches.
 - Prefer `rune_theme_opencode::kit` semantic colors (`k.c.*`) over raw hex.
 - Pad with `Cx::safe_area()` and `bottom.max(cx.keyboard_inset())`.
 - Springs use bounce `0.0`.
@@ -61,6 +62,7 @@
 - xtask signs APKs with `%USERPROFILE%\.android\debug.keystore` (not under the wiped ABI out dir). First install after older throwaway certs: `adb uninstall dev.botbox.app` then `adb install -r`.
 - Android sources live under `mobile/android`, not `apps/mobile`.
 - `packageManager` is `bun@1.5.0`; `bun-types` tracks the matching canary until a stable 1.5.0 types package ships.
+- A newer `rune` CLI with no `.rune-pin.json` reports `[patch.crates-io]` names (`naga`, `winit`, …) from its own build rev. Keep the workspace pin's patches and run `rune pins sync --rev <current-sha>`.
 - This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.
 - Workspace browser: `GET /v1/workspace/files?agentId=&teamId=&prefix=`, `…/content?name=`, and `POST /v1/workspace/files` (`text` or `dataBase64`, ≤512 KiB) use SessionHub `/runner/rpc` (`file_list` / `file_read` / `file_write`). Shell Files tab Put + `botbox files put --data` / `--sync`. Larger uploads stay on chunked `POST /v1/files`. Catalog `GET /v1/files` remains D1 metadata only.

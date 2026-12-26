@@ -13,9 +13,11 @@ Upstream `rune-cli` owns the dev loop. This scaffolder (`create-rune-app`) repla
 ## Commands
 
 ```sh
-rune dev          # hot patch (dx 0.7.10) or watch-and-restart
-rune check        # pins + cargo check
-rune doctor       # toolchain / platform prerequisites
+rune dev                 # hot patch (dx 0.7.10) or watch-and-restart
+rune check               # pins + cargo check
+rune check --pins-only   # pin URL/rev/patches only
+rune pins sync --rev <sha>  # rewrite pins and write .rune-pin.json
+rune doctor              # toolchain / platform prerequisites
 ```
 
 On Windows, stock `dx` 0.7.10 often falls back to watch-and-restart. Prefer that unless a patched `dx` is available via `RUNE_DX`.
@@ -24,11 +26,12 @@ On Windows, stock `dx` 0.7.10 often falls back to watch-and-restart. Prefer that
 
 `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry must share one git URL and one `rev`. Cargo treats each pair as a different source.
 
+Without `.rune-pin.json`, `rune check` uses the installed CLI's compile-time patch list. A newer CLI can then demand removal of patches the workspace pin still needs. Write the pin file with `rune pins sync --rev <workspace-sha>`.
+
 When bumping:
 
-1. Change every `rev` together.
-2. Refresh the patch crate list from that revision's root `Cargo.toml`.
-3. Run `rune check --pins-only`.
+1. Run `rune pins sync --rev <new-sha>` (or change every `rev` together and refresh the patch crate list from that revision's root `Cargo.toml`).
+2. Run `rune check --pins-only`.
 
 ## Config
 
