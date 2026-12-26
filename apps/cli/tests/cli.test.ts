@@ -126,6 +126,22 @@ describe("runCli", () => {
     expect(headers[0]?.authorization).toBe("Bearer op-secret");
   });
 
+  test("operator token stays off open CLI routes", async () => {
+    const headers: Array<Record<string, string> | undefined> = [];
+    const code = await runCli(["--token", "op-secret", "--json", "teams", "list"], {
+      fetch: async (_input, init) => {
+        headers.push(init?.headers as Record<string, string> | undefined);
+        return new Response(JSON.stringify({ items: [] }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+      stdout: () => {},
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(headers[0]?.authorization).toBeUndefined();
+  });
+
   test("unknown command exits 2", async () => {
     const err: string[] = [];
     const code = await runCli(["nope"], {

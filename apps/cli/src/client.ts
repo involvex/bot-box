@@ -22,6 +22,15 @@ export class CliHttpError extends Error {
   }
 }
 
+/** Marketplace submit/approve/reject are the only routes that require the operator token. */
+export function needsOperatorToken(method: string, path: string): boolean {
+  const pathname = path.split("?")[0] ?? path;
+  if (method === "POST" && pathname === "/v1/marketplace/submissions") return true;
+  return (
+    method === "POST" && /^\/v1\/marketplace\/submissions\/[^/]+\/(approve|reject)$/.test(pathname)
+  );
+}
+
 export async function api<T = unknown>(
   client: HttpClient,
   method: string,
@@ -30,7 +39,9 @@ export async function api<T = unknown>(
 ): Promise<{ status: number; data: T }> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["content-type"] = "application/json";
-  if (client.operatorToken) headers.authorization = `Bearer ${client.operatorToken}`;
+  if (client.operatorToken && needsOperatorToken(method, path)) {
+    headers.authorization = `Bearer ${client.operatorToken}`;
+  }
   const res = await client.fetch(`${client.workerUrl}${path}`, {
     method,
     headers: Object.keys(headers).length ? headers : undefined,
