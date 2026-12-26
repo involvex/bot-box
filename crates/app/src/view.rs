@@ -83,6 +83,7 @@ fn screen_nav_item(k: &Kit, label: &str, key: &str, selected: bool, screen: usiz
         .motion(SPRING)
         .on_press(move |s: &mut State| {
             s.screen = screen;
+            crate::queue::refresh(s);
             if screen == 1 {
                 crate::marketplace::refresh(s);
             }
@@ -285,7 +286,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .radius(RADIUS)
                 .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
                 .border(1.0, k.c.border_muted)
-                .on_press(move |st: &mut State| st.team_id = team_id.clone())
+                .on_press(move |st: &mut State| crate::queue::select_team(st, team_id.clone()))
                 .child(
                     text(team.label.clone())
                         .font(FONT_UI)
@@ -311,7 +312,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         "Show queue"
     })
-    .on_press(|s: &mut State| s.queue_open = !s.queue_open)
+    .on_press(|s: &mut State| {
+        s.queue_open = !s.queue_open;
+        if s.queue_open {
+            crate::queue::refresh(s);
+        }
+    })
     .build(&k)
     .key("queue-toggle");
 

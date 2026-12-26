@@ -1,4 +1,7 @@
-//! Approve / reject queue tasks (including OpenCode ask permissions) via the worker.
+//! Approval queue over the worker (`GET /v1/queues`, approve/reject).
+//!
+//! Live `queue_status` events still arrive on the chat SSE stream. The list
+//! endpoint reloads pending items after startup, team switch, and screen change.
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -6,6 +9,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use rune::Waker;
+use serde::Deserialize;
 
 use crate::stream::{parse_worker_url, WorkerEndpoint};
 use crate::State;
@@ -27,7 +31,24 @@ impl QueueItem {
     }
 }
 
+#[derive(Deserialize)]
+struct QueueTaskDto {
+    #[serde(rename = "taskId")]
+    task_id: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    detail: String,
+}
+
+#[derive(Deserialize)]
+struct QueueListResponse {
+    #[serde(default)]
+    items: Vec<QueueTaskDto>,
+}
+
 enum QueueNote {
+    Listed(Vec<QueueItem>),
     Settled { task_id: String, status: String },
     Failed(String),
 }
@@ -66,6 +87,21 @@ pub fn poll(state: &mut State) -> bool {
     }
     for note in notes {
         match note {
+            QueueNote::Listed(items) => {
+                let listed_ids: Vec<String> =
+                    items.iter().map(|item| item.task_id.clone()).collect();
+                let extras: Vec<QueueItem> = state
+                    .queue_items
+                    .iter()
+                    .filter(|item| item.is_pending() && !listed_ids.contains(&item.task_id))
+                    .cloned()
+                    .collect();
+                state.queue_items = items;
+                state.queue_items.extend(extras);
+                if state.queue_items.iter().any(|item| item.is_pending()) {
+                    state.queue_open = true;
+                }
+            }
             QueueNote::Settled { task_id, status } => {
                 if let Some(item) = state
                     .queue_items
@@ -82,6 +118,40 @@ pub fn poll(state: &mut State) -> bool {
         }
     }
     true
+}
+
+pub fn refresh(state: &mut State) {
+    if is_busy() {
+        return;
+    }
+    let endpoint = match parse_worker_url(&state.worker_url) {
+        Ok(endpoint) => endpoint,
+        Err(_) => return,
+    };
+    let team_id = state.team_id.clone();
+    set_busy(true);
+    std::thread::spawn(move || {
+        let path = format!(
+            "/v1/queues?status=pending&teamId={}",
+            url_encode(&team_id)
+        );
+        match http_json(&endpoint, "GET", &path, None) {
+            Ok(raw) => match parse_queue_list(&raw) {
+                Ok(items) => note(QueueNote::Listed(items)),
+                Err(err) => note(QueueNote::Failed(err)),
+            },
+            Err(err) => note(QueueNote::Failed(err)),
+        }
+    });
+}
+
+pub fn select_team(state: &mut State, team_id: String) {
+    if state.team_id == team_id {
+        return;
+    }
+    state.team_id = team_id;
+    state.queue_items.clear();
+    refresh(state);
 }
 
 pub fn approve(state: &mut State, task_id: String) {
@@ -124,6 +194,32 @@ fn resolve(state: &mut State, task_id: String, action: &'static str) {
             Err(err) => note(QueueNote::Failed(err)),
         }
     });
+}
+
+fn parse_queue_list(raw: &str) -> Result<Vec<QueueItem>, String> {
+    let parsed: QueueListResponse = serde_json::from_str(raw).map_err(|err| err.to_string())?;
+    Ok(parsed
+        .items
+        .into_iter()
+        .map(|dto| QueueItem {
+            task_id: dto.task_id,
+            status: dto.status,
+            detail: dto.detail,
+        })
+        .collect())
+}
+
+fn url_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 fn is_busy() -> bool {
@@ -229,4 +325,36 @@ fn http_json(
     }
     let body_bytes = &raw[header_end + 4..];
     String::from_utf8(body_bytes.to_vec()).map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_queue_list_reads_pending_items() {
+        let items = parse_queue_list(
+            r#"{"items":[{"taskId":"perm_ask","agentId":"agent_1","status":"pending","detail":"bash","teamId":"global"}]}"#,
+        )
+        .expect("parse");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].task_id, "perm_ask");
+        assert!(items[0].is_pending());
+        assert_eq!(items[0].detail, "bash");
+    }
+
+    #[test]
+    fn listed_pending_item_opens_drawer_after_reload() {
+        let mut state = State::default();
+        assert!(!state.queue_open);
+        note(QueueNote::Listed(vec![QueueItem {
+            task_id: "perm_ask".into(),
+            status: "pending".into(),
+            detail: "bash".into(),
+        }]));
+        assert!(poll(&mut state));
+        assert!(state.queue_open);
+        assert_eq!(state.queue_items.len(), 1);
+        assert_eq!(state.queue_items[0].task_id, "perm_ask");
+    }
 }

@@ -271,6 +271,7 @@ fn setup(state: &mut State, waker: rune::Waker) {
     files::install_waker(waker.clone());
     agents::install_waker(waker);
     agents::refresh(state);
+    queue::refresh(state);
     stream::resume_session(state);
 }
 
@@ -322,12 +323,10 @@ mod tests {
 
     #[test]
     fn queue_toggle_opens_drawer() {
-        let mut rt = Runtime::new(
-            State::default(),
-            view::view,
-            (1100.0, 720.0),
-            Env::new(true, 2.0),
-        );
+        let mut state = State::default();
+        // Invalid URL so refresh returns before spawning a network thread.
+        state.worker_url = "http://example.com".into();
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
         rt.frame(0.0);
         let (x, y) = rt.find("queue-toggle").expect("queue-toggle");
         rt.pointer_down(x, y);
@@ -335,6 +334,29 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.queue_open);
         assert!(rt.find("queue-drawer").is_some());
+    }
+
+    #[test]
+    fn pending_queue_item_survives_screen_switch() {
+        let mut state = State::default();
+        state.worker_url = "http://example.com".into();
+        state.queue_open = true;
+        state.queue_items.push(QueueItem {
+            task_id: "perm_ask".into(),
+            status: "pending".into(),
+            detail: "bash".into(),
+        });
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("queue-approve").is_some());
+        let (x, y) = rt.find("nav-files").expect("nav-files");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.screen, 3);
+        assert!(rt.find("queue-drawer").is_some());
+        assert!(rt.find("queue-approve").is_some());
+        assert_eq!(rt.state.queue_items[0].task_id, "perm_ask");
     }
 
     #[test]

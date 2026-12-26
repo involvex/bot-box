@@ -65,6 +65,15 @@ import {
   type MarketplaceSubmission,
 } from "./marketplace.ts";
 import { streamOpenAiCompatible } from "./openai-compat.ts";
+import { completePairing, persistPairing, resetMemoryPairing } from "./pairing.ts";
+import {
+  clampQueueLimit,
+  isQueueStatus,
+  listQueueTasks,
+  persistQueueStatus,
+  resetMemoryTasks,
+  updateQueueTaskStatus,
+} from "./queues.ts";
 import { SessionHub, type Env } from "./session-hub.ts";
 import {
   createTeam,
@@ -80,6 +89,7 @@ import {
 
 export { SessionHub };
 export type { Env };
+export { resetMemoryPairing, resetMemoryTasks };
 
 function json(data: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -713,31 +723,40 @@ export default {
       const code = crypto.randomUUID().slice(0, 8).toUpperCase();
       const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
       const createdAt = new Date().toISOString();
-      try {
-        await env.DB.prepare(`INSERT INTO pairing (code, expires_at, created_at) VALUES (?, ?, ?)`)
-          .bind(code, expiresAt, createdAt)
-          .run();
-      } catch {
-        /* ok in tests without D1 */
-      }
+      await persistPairing(env.DB, {
+        code,
+        deviceId: null,
+        token: null,
+        expiresAt,
+        createdAt,
+      });
       return json({ code, expiresAt });
     }
 
     if (path === "/v1/pair/complete" && request.method === "POST") {
-      const body = (await request.json()) as { code?: string };
-      if (!body.code) return json({ error: "code_required" }, { status: 400 });
-      const deviceId = crypto.randomUUID();
-      const token = crypto.randomUUID().replace(/-/g, "");
+      const body = (await request.json().catch(() => ({}))) as { code?: string };
+      const result = await completePairing(env.DB, body.code);
+      if (!result.ok) return json({ error: result.error }, { status: result.status });
+      return json({ deviceId: result.deviceId, token: result.token });
+    }
+
+    if (path === "/v1/queues" && request.method === "GET") {
+      let teamId: string;
       try {
-        await env.DB.prepare(
-          `UPDATE pairing SET device_id = ?, token = ? WHERE code = ? AND expires_at > ?`,
-        )
-          .bind(deviceId, token, body.code, new Date().toISOString())
-          .run();
+        teamId = resolveTeamId(url.searchParams.get("teamId"));
       } catch {
-        /* ok in tests */
+        return json({ error: "invalid_team_id" }, { status: 400 });
       }
-      return json({ deviceId, token });
+      const statusRaw = url.searchParams.get("status")?.trim() ?? "";
+      if (statusRaw && !isQueueStatus(statusRaw)) {
+        return json({ error: "invalid_status" }, { status: 400 });
+      }
+      const items = await listQueueTasks(env.DB, {
+        teamId,
+        status: statusRaw || undefined,
+        limit: clampQueueLimit(url.searchParams.get("limit")),
+      });
+      return json({ items });
     }
 
     if (path === "/v1/queues" && request.method === "POST") {
@@ -761,15 +780,7 @@ export default {
         status: "pending",
         detail: body.detail ?? "awaiting approval",
       };
-      try {
-        await env.DB.prepare(
-          `INSERT INTO tasks (id, agent_id, status, detail, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-          .bind(taskId, event.agentId, event.status, event.detail ?? "", now, now)
-          .run();
-      } catch {
-        /* ok */
-      }
+      await persistQueueStatus(env.DB, event, teamId, now);
       const stub = hubStub(env, teamId);
       await stub.fetch("https://hub/broadcast", {
         method: "POST",
@@ -801,13 +812,7 @@ export default {
         return json({ error: "runner_unavailable" }, { status: 503 });
       }
       const status = action === "approve" ? "approved" : "rejected";
-      try {
-        await env.DB.prepare(`UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?`)
-          .bind(status, new Date().toISOString(), taskId)
-          .run();
-      } catch {
-        /* ok without D1 */
-      }
+      await updateQueueTaskStatus(env.DB, taskId, status);
       return json({ ok: true, taskId, status }, { status: 202 });
     }
 

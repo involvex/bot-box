@@ -6,8 +6,6 @@ Scope: keep every item shippable with the current hybrid cut (Cloudflare Worker 
 
 Next cut. Each item is independently shippable and has a concrete done condition.
 
-- [ ] **Queue visibility** — `GET /v1/queues?status=`, `botbox queue list`, and a Rune drawer that lists pending approvals across the selected team. Done when a pending OpenCode/ACP permission is visible after switching screens.
-- [ ] **One-time pairing codes** — `/v1/pair/complete` checks the code exists, is unexpired, and is unused before minting a token; mark it used in D1. Done when replaying the same code returns 400/404 instead of a second token.
 - [ ] **Team token hygiene** — require an exact join token for all non-`global` teams, close the active runner socket on rotate, and add `DELETE /v1/teams/:id`. Done when a rotated token cannot rejoin and a deleted team disappears from the pairing UI and Rune strip.
 - [ ] **Review-queue auth** — gate marketplace submit/approve/reject with `BOTBOX_OPERATOR_TOKEN` (supplied via `botbox --token` / shell settings). Done when unauthenticated approve returns 401 while install/list stay open.
 - [ ] **x86_64 Android release artifact** — add a second android job entry in `.github/workflows/release.yml` for `--abi x86_64`; xtask already accepts both ABIs. Done when a tagged release attaches arm64-v8a and x86_64 APKs.
@@ -67,6 +65,8 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Queue visibility: `GET /v1/queues?status=&teamId=`, `botbox queue list`, and the Rune drawer reloads pending approvals for the selected team on startup, team switch, and screen change; runner `queue_status` events persist in D1 `tasks`
+- [x] One-time pairing codes: `/v1/pair/complete` checks the code exists, is unexpired, and is unused before minting a token; replay returns 400/404
 - [x] Agent messages in the shell: `agent_msg` renders in the chat stream; Messages drawer (from/to/body, From defaults to the selected agent and To to the other) sends via `POST /v1/messages` and lists via new `GET /v1/messages?agentId=&teamId=&limit=` over the existing D1 `messages` table; second-client delivery polls the list (live `/v1/sessions/ws` subscription stays a Later item); `botbox msg` interops unchanged
 - [x] Agent CRUD: `POST/PATCH/DELETE /v1/agents` on the existing `agents` table; Agent settings pane (label, provider profile from `GET /v1/providers`, workspace path) with Add / Save / Remove; strip refreshes from `GET /v1/agents`; Remove stays hidden when only one agent remains
 - [x] Per-turn model override: Model field next to provider chips sends `ChatStreamRequest.model`; stream header shows the resolved id; worker/runner already forwarded it

@@ -64,6 +64,24 @@ describe("runCli", () => {
     expect(calls[0]?.body).toEqual({ label: "Ops" });
   });
 
+  test("queue list requests team and optional status", async () => {
+    const urls: string[] = [];
+    const code = await runCli(["--json", "--team", "ops", "queue", "list", "--status", "pending"], {
+      fetch: async (input) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ items: [] }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+      stdout: () => {},
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(urls[0]).toContain("/v1/queues?");
+    expect(urls[0]).toContain("teamId=ops");
+    expect(urls[0]).toContain("status=pending");
+  });
+
   test("queue approve includes teamId", async () => {
     const bodies: unknown[] = [];
     const code = await runCli(["--team", "ops", "queue", "approve", "task_1"], {
