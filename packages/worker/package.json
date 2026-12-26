@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "cf dev",
+    "deploy": "cf deploy",
     "test": "bun test",
     "check": "bun check",
-    "build": "wrangler deploy --dry-run --outdir=dist"
+    "build": "cf build",
+    "cf-typegen": "cf workers types"
   },
   "dependencies": {
     "@botbox/protocol": "workspace:*"
@@ -17,6 +18,7 @@
     "@botbox/typescript-config": "workspace:*",
     "@cloudflare/workers-types": "^4.20250525.0",
     "bun-types": "1.5.0-canary.20261212T140904",
+    "cf": "^1.4.0",
     "typescript": "^5.8.3",
     "wrangler": "^4.19.1"
   }

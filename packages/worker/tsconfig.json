@@ -4,5 +4,5 @@
     "types": ["@cloudflare/workers-types", "bun-types"],
     "lib": ["ES2022"]
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "cloudflare.config.ts", ".cloudflare/types"]
 }

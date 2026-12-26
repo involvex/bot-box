@@ -123,7 +123,15 @@ async function main() {
 
   spawnLogged(
     "worker",
-    ["bun", "x", "wrangler", "dev", "--ip", "127.0.0.1", "--port", String(PORT)],
+    [
+      "node",
+      join(ROOT, "packages", "worker", "node_modules", "cf", "bin", "cf"),
+      "dev",
+      "--ip",
+      "127.0.0.1",
+      "--port",
+      String(PORT),
+    ],
     { cwd: join(ROOT, "packages", "worker") },
   );
 

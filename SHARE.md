@@ -277,7 +277,7 @@ Someone who just cloned Bot-Box and wants a one-command proof that the worker an
 
 ### Announcement
 
-`bun run smoke` boots a local wrangler worker and a runner, checks `/v1/health`, waits until the default team reports `runnerStatus: connected`, puts a small text file through workspace RPC, lists and reads it back, then tears everything down. Default port is `18787` so it does not collide with a worker already on `8787`.
+`bun run smoke` boots a local `cf dev` worker and a runner, checks `/v1/health`, waits until the default team reports `runnerStatus: connected`, puts a small text file through workspace RPC, lists and reads it back, then tears everything down. Default port is `18787` so it does not collide with a worker already on `8787`.
 
 Repo: https://github.com/involvex/bot-box
 

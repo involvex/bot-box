@@ -20,6 +20,10 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@botbox/worker#build": {
+      "dependsOn": ["^build"],
+      "outputs": [".cloudflare/output/**"]
+    },
     "@botbox/desktop#build": {
       "cache": false,
       "outputs": []

@@ -6,7 +6,7 @@
 - `bun run build` — turbo build (hashes `CARGO_TARGET_DIR`)
 - `bun run build:force` — turbo build with `--force` (skip cache after moving target dir)
 - `bun run check` — turbo `bun check` typecheck across JS packages
-- `bun run smoke` — local hybrid smoke (wrangler worker + runner + `/v1/health` + connected team)
+- `bun run smoke` — local hybrid smoke (`cf dev` worker + runner + `/v1/health` + connected team)
 - `bun run fmt` / `bun run fmt:check` / `bun run lint` — format via `bunfig.toml` `[fmt]` (`lint` = `fmt --check`; no ESLint yet)
 - `rune check --pins-only` — identical Rune URL + rev (uses `.rune-pin.json` when present)
 - `rune pins sync --rev <sha>` — rewrite Rune pins/patches and write `.rune-pin.json`
@@ -15,7 +15,9 @@
 - `bun run --filter @botbox/protocol test`
 - `bun run --filter @botbox/worker test`
 - `bun run --filter @botbox/runner test`
-- `bun run --filter @botbox/worker dev` — wrangler local
+- `bun run --filter @botbox/worker dev` — `cf dev` local (needs Node; `cf` does not run on Bun)
+- `bun run --filter @botbox/worker cf-typegen` — generate `.cloudflare/types` from `cloudflare.config.ts`
+- `cf d1 migrations apply 00000000-0000-0000-0000-000000000001 --local --dir migrations` — apply worker D1 SQL from `packages/worker`
 - `bun run --filter @botbox/runner dev` — self-host daemon
 - `bun run --filter @botbox/web dev` — pairing UI
 - `bun run --filter @botbox/cli start -- health`
@@ -32,7 +34,7 @@
 - `crates/desktop` — thin native binary
 - `mobile/android` — AndroidManifest.xml + adaptive icon `res/`
 - `packages/protocol` — OpenAI-compatible presets + BotBox events
-- `packages/worker` — Cloudflare Worker (D1, SessionHub DO, SSE)
+- `packages/worker` — Cloudflare Worker (`cloudflare.config.ts`, D1, SessionHub DO, SSE)
 - `packages/runner` — outbound WS daemon, local gateway, approval queue
 - `apps/web` — pairing + health only
 - `apps/cli` — `botbox` operator CLI (`--json`, `--team`, `--token`; teams/files/market/queue/chat)
@@ -62,7 +64,8 @@
 - xtask signs APKs with `%USERPROFILE%\.android\debug.keystore` (not under the wiped ABI out dir). First install after older throwaway certs: `adb uninstall dev.botbox.app` then `adb install -r`.
 - Android sources live under `mobile/android`, not `apps/mobile`.
 - `packageManager` is `bun@1.5.0`; `bun-types` tracks the matching canary until a stable 1.5.0 types package ships.
-- A newer `rune` CLI with no `.rune-pin.json` reports `[patch.crates-io]` names (`naga`, `winit`, …) from its own build rev. Keep the workspace pin's patches and run `rune pins sync --rev <current-sha>`.
+- Worker config is `packages/worker/cloudflare.config.ts`. Run `cf` on Node. Keep `wrangler.toml` until a `cf deploy` has shipped so leftover Wrangler commands still have a config. Local D1 migrations use `cf d1 migrations apply … --local --dir migrations`.
+- Keep `.rune-pin.json` in the repo so `rune check` uses that rev's required patches (this pin lists none). A CLI newer than the workspace pin can otherwise demand a different patch list.
 - This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.
 - Workspace browser: `GET /v1/workspace/files?agentId=&teamId=&prefix=`, `…/content?name=`, and `POST /v1/workspace/files` (`text` or `dataBase64`, ≤512 KiB) use SessionHub `/runner/rpc` (`file_list` / `file_read` / `file_write`). Shell Files tab Put + `botbox files put --data` / `--sync`. Larger uploads stay on chunked `POST /v1/files`. Catalog `GET /v1/files` remains D1 metadata only.
@@ -93,5 +96,5 @@
 
 ## Learned workspace facts
 
-- `create-rune-app` scaffolded desktop+android; current pin is `b44959815ba9…` (NativeView / Windows HWND host).
+- `create-rune-app` scaffolded desktop+android; current pin is `fe9b5cfd5409…` (NativeView / Windows HWND host; matches the installed `rune` CLI).
 - Turborepo Basic example is wrong for this product; use hand-rolled `apps/*` + `packages/*`.

@@ -18,14 +18,22 @@ const APP_PACKAGE: &str = "dev.botbox.app";
 const LIB_STEM: &str = "bot_box";
 const KOTLIN_FILES: &[&str] = &[
     "RuneActivity.kt",
+    "RuneAppWidget.kt",
     "RuneClipboard.kt",
     "RuneClipboardProvider.kt",
     "RuneCredentials.kt",
     "RuneDisplayFeatures.kt",
+    "RuneHlsEngine.kt",
     "RuneInputConnection.kt",
     "RuneMediaPlayer.kt",
+    "RunePhotoPicker.kt",
+    "RunePhotoPickerState.kt",
     "RuneSelectionOverlay.kt",
+    "RuneShare.kt",
+    "RuneShareProvider.kt",
+    "RuneShareState.kt",
     "RuneSpellChecker.kt",
+    "RuneSplash.kt",
     "RuneUserPresence.kt",
     "RuneView.kt",
 ];
