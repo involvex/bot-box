@@ -18,6 +18,8 @@ description: >-
 
 `mobile/android/AndroidManifest.xml` must keep:
 
+- `android.permission.INTERNET` (plus `ACCESS_NETWORK_STATE`) so the shell can open worker sockets; without `INTERNET`, Android returns `Operation not permitted (os error 1)`
+- `android:usesCleartextTraffic="true"` while the worker URL stays `http://` loopback/LAN
 - `Theme.DeviceDefault.NoActionBar`
 - `android:windowSoftInputMode="adjustNothing"`
 - `android:icon` / `android:roundIcon` pointing at `@mipmap/ic_launcher` (+ round)

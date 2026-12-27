@@ -17,7 +17,7 @@
 - `bun run --filter @botbox/runner test`
 - `bun run --filter @botbox/worker dev` — `cf dev` local (needs Node; `cf` does not run on Bun)
 - `bun run --filter @botbox/worker cf-typegen` — generate `.cloudflare/types` from `cloudflare.config.ts`
-- `cf d1 migrations apply 00000000-0000-0000-0000-000000000001 --local --dir migrations` — apply worker D1 SQL from `packages/worker`
+- `cf d1 migrations apply <database-id> --local --dir migrations` — apply worker D1 SQL from `packages/worker` (omit `--local` for the deployed `bot-box` database)
 - `bun run --filter @botbox/runner dev` — self-host daemon
 - `bun run --filter @botbox/web dev` — pairing UI
 - `bun run --filter @botbox/cli start -- health`
@@ -62,9 +62,9 @@
 - Turbo 2 defaults to strict env: `ANDROID_HOME` / `ANDROID_SDK_ROOT` (and related) must stay in `turbo.json` `globalPassThroughEnv` or `turbo run build` drops them before xtask. `CARGO_TARGET_DIR` is in `globalEnv` so path changes bust the cache.
 - `@botbox/desktop#build` and `@botbox/mobile#build` are `cache: false` + `outputs: []` in `turbo.json`: their artifacts land in `CARGO_TARGET_DIR` (release exe / xtask APKs), never `dist/`, so Turbo must not cache them — Cargo/xtask incremental builds are the cache.
 - xtask signs APKs with `%USERPROFILE%\.android\debug.keystore` (not under the wiped ABI out dir). First install after older throwaway certs: `adb uninstall dev.botbox.app` then `adb install -r`.
-- Android sources live under `mobile/android`, not `apps/mobile`.
+- Android sources live under `mobile/android`, not `apps/mobile`. The APK needs `INTERNET` (and cleartext HTTP) or every worker `TcpStream` fails with `Operation not permitted (os error 1)`.
 - `packageManager` is `bun@1.5.0`; `bun-types` tracks the matching canary until a stable 1.5.0 types package ships.
-- Worker config is `packages/worker/cloudflare.config.ts`. Run `cf` on Node. Keep `wrangler.toml` until a `cf deploy` has shipped so leftover Wrangler commands still have a config. Local D1 migrations use `cf d1 migrations apply … --local --dir migrations`.
+- Worker config is `packages/worker/cloudflare.config.ts`. Run `cf` on Node. Local D1 migrations use `cf d1 migrations apply … --local --dir migrations`; the deployed DB needs the same files applied without `--local`. `cf` still lists `wrangler` as a dependency because `cf deploy` delegates the bundle step to Wrangler.
 - Keep `.rune-pin.json` in the repo so `rune check` uses that rev's required patches (this pin lists none). A CLI newer than the workspace pin can otherwise demand a different patch list.
 - This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.

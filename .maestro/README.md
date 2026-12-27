@@ -46,6 +46,8 @@ Artifacts (screenshots, logs, `manifest.json`) land in `target/maestro-output/`,
 - A real chat round-trip is **not** covered: the phone cannot reach the worker at
   `http://127.0.0.1:8787` by itself. Use `adb reverse tcp:8787 tcp:8787` (user-run) with the
   local harness up (`bun run smoke` covers worker+runner), or a LAN `BOTBOX_WORKER_URL`.
+  The APK also needs the `INTERNET` permission; without it, Refresh fails with
+  `Operation not permitted (os error 1)`.
 - Market/Files data areas, Pair WebView content, and cloud runs are out of scope for this set.
 - `maestro login` is only needed for Maestro Cloud tools; local flows run unauthenticated.
 
