@@ -155,10 +155,7 @@ export type CloudProviderSecretName = (typeof CLOUD_PROVIDER_SECRET_NAMES)[numbe
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
 export function isProviderPresetId(value: unknown): value is ProviderPresetId {
-  return (
-    typeof value === "string" &&
-    PROVIDER_PRESETS.some((preset) => preset.id === value)
-  );
+  return typeof value === "string" && PROVIDER_PRESETS.some((preset) => preset.id === value);
 }
 
 export function isSecretName(value: unknown): value is string {
@@ -167,8 +164,7 @@ export function isSecretName(value: unknown): value is string {
 
 export function isCloudProviderSecretName(value: unknown): value is CloudProviderSecretName {
   return (
-    typeof value === "string" &&
-    (CLOUD_PROVIDER_SECRET_NAMES as readonly string[]).includes(value)
+    typeof value === "string" && (CLOUD_PROVIDER_SECRET_NAMES as readonly string[]).includes(value)
   );
 }
 

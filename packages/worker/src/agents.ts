@@ -86,15 +86,11 @@ export function defaultWorkspacePath(id: string): string {
   return `~/BotBox/Agents/${id}`;
 }
 
-export function buildCreatedAgent(
-  body: CreateAgentRequest,
-  existingIds: string[],
-): Agent {
+export function buildCreatedAgent(body: CreateAgentRequest, existingIds: string[]): Agent {
   const id = mintAgentId(existingIds);
   const label = body.label.trim();
   const providerProfileId = body.providerProfileId.trim();
-  const workspacePath =
-    body.workspacePath?.trim() || defaultWorkspacePath(id);
+  const workspacePath = body.workspacePath?.trim() || defaultWorkspacePath(id);
   return { id, label, providerProfileId, workspacePath };
 }
 
@@ -107,8 +103,6 @@ export function applyAgentUpdate(current: Agent, body: UpdateAgentRequest): Agen
         ? body.providerProfileId.trim()
         : current.providerProfileId,
     workspacePath:
-      body.workspacePath !== undefined
-        ? body.workspacePath.trim()
-        : current.workspacePath,
+      body.workspacePath !== undefined ? body.workspacePath.trim() : current.workspacePath,
   };
 }

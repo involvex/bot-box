@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "cd ../.. && rune dev",
+    "dev": "cd ../.. && rune dev --manifest-path ./crates/desktop/Cargo.toml",
     "check": "cd ../.. && rune check",
     "build": "cd ../.. && cargo build -p desktop --release"
   }
