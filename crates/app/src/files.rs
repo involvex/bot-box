@@ -1,10 +1,12 @@
 //! Runner workspace file browser over worker RPC (`/v1/workspace/files`).
 
+use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::path::PathBuf;
 use std::time::Duration;
 
-use rune::Waker;
+use rune::{Tx, Waker};
 use serde::Deserialize;
 
 use crate::stream::{parse_worker_url, WorkerEndpoint};
@@ -56,6 +58,8 @@ struct ContentResponse {
     text: String,
     #[serde(default)]
     truncated: bool,
+    #[serde(default, rename = "dataBase64")]
+    data_base64: String,
 }
 
 enum FileNote {
@@ -72,6 +76,15 @@ enum FileNote {
         name: String,
         size: u64,
         prefix: String,
+    },
+    Saved {
+        name: String,
+        path: String,
+        size: u64,
+    },
+    Changed {
+        prefix: String,
+        status: String,
     },
     Failed(String),
 }
@@ -102,7 +115,7 @@ pub fn install_waker(waker: Waker) {
     }
 }
 
-pub fn poll(state: &mut State) -> bool {
+pub fn poll(state: &mut State, tx: &mut Tx) -> bool {
     let notes = match FILES.lock() {
         Ok(mut inbox) => {
             let notes = std::mem::take(&mut inbox.notes);
@@ -132,6 +145,21 @@ pub fn poll(state: &mut State) -> bool {
             FileNote::Uploaded { name, size, prefix } => {
                 state.files_status = format!("Wrote {name} ({size} B)");
                 state.files_preview_name = name;
+                relist = Some(prefix);
+            }
+            FileNote::Saved { name, path, size } => {
+                state.files_preview_name = name;
+                state.files_preview = format!("Saved to {path}");
+                state.files_status = format!("Saved {path} ({size} B)");
+                let url = file_url(&path);
+                let _ = tx.open_url_then(&url, |s: &mut State, result, _| {
+                    if let Err(err) = result {
+                        s.files_status = format!("{} (open failed: {err})", s.files_status);
+                    }
+                });
+            }
+            FileNote::Changed { prefix, status } => {
+                state.files_status = status;
                 relist = Some(prefix);
             }
             FileNote::Failed(message) => {
@@ -205,6 +233,153 @@ pub fn pull(state: &mut State, name: String) {
             },
             Err(err) => note(FileNote::Failed(err)),
         }
+    });
+}
+
+/// Fetch raw bytes (≤512 KiB RPC) and write them to the device downloads folder.
+pub fn save(state: &mut State, name: String) {
+    if is_busy() {
+        return;
+    }
+    let agent_id = match state.agents.get(state.agent_index) {
+        Some(agent) => agent.id.clone(),
+        None => {
+            state.files_status = "error: no agent selected".into();
+            return;
+        }
+    };
+    let endpoint = match parse_worker_url(&state.worker_url) {
+        Ok(endpoint) => endpoint,
+        Err(message) => {
+            state.files_status = format!("error url: {message}");
+            return;
+        }
+    };
+    let team_id = state.team_id.clone();
+    set_busy(true);
+    state.files_status = format!("Saving {name}…");
+    std::thread::spawn(move || {
+        let path = format!(
+            "/v1/workspace/files/content?agentId={}&name={}&teamId={}&encoding=base64",
+            url_encode(&agent_id),
+            url_encode(&name),
+            url_encode(&team_id),
+        );
+        match http_json(&endpoint, "GET", &path, None) {
+            Ok(raw) => match serde_json::from_str::<ContentResponse>(&raw) {
+                Ok(body) => match decode_base64(&body.data_base64) {
+                    Ok(bytes) => match write_download(&body.name, &bytes) {
+                        Ok(saved) => note(FileNote::Saved {
+                            name: if body.name.is_empty() {
+                                name
+                            } else {
+                                body.name
+                            },
+                            path: saved,
+                            size: if body.size == 0 {
+                                bytes.len() as u64
+                            } else {
+                                body.size
+                            },
+                        }),
+                        Err(err) => note(FileNote::Failed(err)),
+                    },
+                    Err(err) => note(FileNote::Failed(err)),
+                },
+                Err(err) => note(FileNote::Failed(err.to_string())),
+            },
+            Err(err) => note(FileNote::Failed(err)),
+        }
+    });
+}
+
+pub fn mkdir(state: &mut State) {
+    if is_busy() {
+        return;
+    }
+    let name_raw = state.files_mkdir_name.text.trim().to_string();
+    if name_raw.is_empty() {
+        state.files_status = "error: folder name is empty".into();
+        return;
+    }
+    let name = if state.files_prefix.is_empty() {
+        name_raw
+    } else {
+        format!("{}/{}", state.files_prefix.trim_matches('/'), name_raw)
+    };
+    mutate_path(state, "POST", "/v1/workspace/mkdir", name, true);
+}
+
+pub fn remove(state: &mut State, name: String) {
+    if is_busy() {
+        return;
+    }
+    let agent_id = match state.agents.get(state.agent_index) {
+        Some(agent) => agent.id.clone(),
+        None => {
+            state.files_status = "error: no agent selected".into();
+            return;
+        }
+    };
+    let team_id = state.team_id.clone();
+    let path = format!(
+        "/v1/workspace/files?agentId={}&name={}&teamId={}",
+        url_encode(&agent_id),
+        url_encode(&name),
+        url_encode(&team_id),
+    );
+    mutate_http(state, "DELETE", path, None, format!("Deleted {name}"));
+}
+
+fn mutate_path(state: &mut State, method: &str, route: &str, name: String, created: bool) {
+    let agent_id = match state.agents.get(state.agent_index) {
+        Some(agent) => agent.id.clone(),
+        None => {
+            state.files_status = "error: no agent selected".into();
+            return;
+        }
+    };
+    let team_id = state.team_id.clone();
+    let payload = serde_json::json!({
+        "agentId": agent_id,
+        "name": name,
+        "teamId": team_id,
+    });
+    let status = if created {
+        format!("Created {name}")
+    } else {
+        format!("Updated {name}")
+    };
+    mutate_http(
+        state,
+        method,
+        route.to_string(),
+        Some(payload.to_string()),
+        status,
+    );
+}
+
+fn mutate_http(
+    state: &mut State,
+    method: &str,
+    path: String,
+    body: Option<String>,
+    status: String,
+) {
+    let endpoint = match parse_worker_url(&state.worker_url) {
+        Ok(endpoint) => endpoint,
+        Err(message) => {
+            state.files_status = format!("error url: {message}");
+            return;
+        }
+    };
+    let prefix = state.files_prefix.clone();
+    let method = method.to_string();
+    set_busy(true);
+    state.files_status = format!("{status}…");
+    std::thread::spawn(move || match http_json(&endpoint, &method, &path, body) {
+        Ok(_) => note(FileNote::Changed { prefix, status }),
+        Err(err) => note(FileNote::Failed(err)),
     });
 }
 
@@ -366,6 +541,94 @@ fn note(item: FileNote) {
     }
 }
 
+pub fn write_download(name: &str, bytes: &[u8]) -> Result<String, String> {
+    let dir = download_dir()?;
+    let file_name = save_basename(name);
+    if file_name.is_empty() || file_name == "." || file_name == ".." {
+        return Err("invalid file name".into());
+    }
+    let path = dir.join(&file_name);
+    fs::write(&path, bytes).map_err(|err| err.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+fn download_dir() -> Result<PathBuf, String> {
+    let mut candidates = Vec::new();
+    if let Ok(dir) = std::env::var("BOTBOX_DOWNLOAD_DIR") {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            candidates.push(PathBuf::from(trimmed));
+        }
+    }
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        candidates.push(PathBuf::from(home).join("BotBox").join("Downloads"));
+    }
+    #[cfg(target_os = "android")]
+    {
+        candidates.push(PathBuf::from("/data/data/dev.botbox.app/files/downloads"));
+    }
+    candidates.push(std::env::temp_dir().join("botbox-downloads"));
+    for dir in candidates {
+        if fs::create_dir_all(&dir).is_ok() {
+            return Ok(dir);
+        }
+    }
+    Err("could not create download directory".into())
+}
+
+fn save_basename(name: &str) -> String {
+    name.replace('\\', "/")
+        .rsplit('/')
+        .next()
+        .unwrap_or("download.bin")
+        .to_string()
+}
+
+fn file_url(path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    if normalized.starts_with('/') {
+        format!("file://{normalized}")
+    } else {
+        format!("file:///{normalized}")
+    }
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    fn val(byte: u8) -> Result<u8, String> {
+        match byte {
+            b'A'..=b'Z' => Ok(byte - b'A'),
+            b'a'..=b'z' => Ok(byte - b'a' + 26),
+            b'0'..=b'9' => Ok(byte - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err("invalid base64".into()),
+        }
+    }
+    let cleaned: Vec<u8> = input
+        .bytes()
+        .filter(|byte| !byte.is_ascii_whitespace())
+        .collect();
+    if cleaned.len() % 4 != 0 {
+        return Err("invalid base64".into());
+    }
+    let mut out = Vec::with_capacity(cleaned.len() / 4 * 3);
+    for chunk in cleaned.chunks(4) {
+        let pad = chunk.iter().filter(|&&byte| byte == b'=').count();
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        let c = if chunk[2] == b'=' { 0 } else { val(chunk[2])? };
+        let d = if chunk[3] == b'=' { 0 } else { val(chunk[3])? };
+        out.push((a << 2) | (b >> 4));
+        if pad < 2 {
+            out.push((b << 4) | (c >> 2));
+        }
+        if pad < 1 {
+            out.push((c << 6) | d);
+        }
+    }
+    Ok(out)
+}
+
 fn url_encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -462,12 +725,30 @@ fn http_json(
 
 #[cfg(test)]
 mod tests {
-    use super::parent_prefix;
+    use super::{decode_base64, file_url, parent_prefix, save_basename};
 
     #[test]
     fn parent_prefix_walks_up() {
         assert_eq!(parent_prefix(""), "");
         assert_eq!(parent_prefix("nested"), "");
         assert_eq!(parent_prefix("nested/deep"), "nested");
+    }
+
+    #[test]
+    fn decode_base64_round_trips_png_magic() {
+        let png = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        assert_eq!(decode_base64("iVBORw0KGgo=").unwrap(), png);
+    }
+
+    #[test]
+    fn save_basename_keeps_last_segment() {
+        assert_eq!(save_basename("nested/shot.png"), "shot.png");
+        assert_eq!(save_basename("notes.txt"), "notes.txt");
+    }
+
+    #[test]
+    fn file_url_keeps_windows_drive_paths() {
+        assert_eq!(file_url("/tmp/a.png"), "file:///tmp/a.png");
+        assert_eq!(file_url("C:/BotBox/a.png"), "file:///C:/BotBox/a.png");
     }
 }

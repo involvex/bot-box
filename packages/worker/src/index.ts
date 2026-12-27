@@ -1091,7 +1091,7 @@ export default {
       }
     }
 
-    if (path === "/v1/workspace/files/content" && request.method === "GET") {
+    if (path === "/v1/workspace/files" && request.method === "DELETE") {
       let teamId: string;
       let agentId: string;
       let name: string;
@@ -1108,7 +1108,86 @@ export default {
       try {
         const rpc = await hubStub(env, teamId).fetch("https://hub/runner/rpc", {
           method: "POST",
-          body: JSON.stringify({ kind: "file_read", agentId, name }),
+          body: JSON.stringify({ kind: "file_delete", agentId, name }),
+        });
+        const body = (await rpc.json()) as { ok?: boolean; name?: string; error?: string };
+        if (!rpc.ok) {
+          return json({ error: body.error ?? "runner_unavailable" }, { status: rpc.status });
+        }
+        if (body.ok === false) {
+          return json({ error: body.error ?? "file rejected" }, { status: 400 });
+        }
+        return json({ ok: true, agentId, teamId, name: body.name ?? name });
+      } catch {
+        return json({ error: "runner_unavailable" }, { status: 503 });
+      }
+    }
+
+    if (path === "/v1/workspace/mkdir" && request.method === "POST") {
+      const body = (await request.json().catch(() => ({}))) as {
+        agentId?: string;
+        name?: string;
+        teamId?: string;
+      };
+      let teamId: string;
+      let agentId: string;
+      let name: string;
+      try {
+        teamId = resolveTeamId(body.teamId);
+        agentId = assertAgentId(body.agentId ?? "");
+        name = assertWorkspaceRelative(body.name ?? "");
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "invalid_request" },
+          { status: 400 },
+        );
+      }
+      try {
+        const rpc = await hubStub(env, teamId).fetch("https://hub/runner/rpc", {
+          method: "POST",
+          body: JSON.stringify({ kind: "file_mkdir", agentId, name }),
+        });
+        const result = (await rpc.json()) as { ok?: boolean; name?: string; error?: string };
+        if (!rpc.ok) {
+          return json({ error: result.error ?? "runner_unavailable" }, { status: rpc.status });
+        }
+        if (result.ok === false) {
+          return json({ error: result.error ?? "file rejected" }, { status: 400 });
+        }
+        return json({ ok: true, agentId, teamId, name: result.name ?? name }, { status: 201 });
+      } catch {
+        return json({ error: "runner_unavailable" }, { status: 503 });
+      }
+    }
+
+    if (path === "/v1/workspace/files/content" && request.method === "GET") {
+      let teamId: string;
+      let agentId: string;
+      let name: string;
+      let encoding = "";
+      try {
+        teamId = resolveTeamId(url.searchParams.get("teamId") ?? url.searchParams.get("team"));
+        agentId = assertAgentId(url.searchParams.get("agentId") ?? "");
+        name = assertWorkspaceRelative(url.searchParams.get("name") ?? "");
+        encoding = (url.searchParams.get("encoding") ?? "").trim();
+        if (encoding && encoding !== "utf8" && encoding !== "base64") {
+          throw new Error("invalid encoding");
+        }
+      } catch (err) {
+        return json(
+          { error: err instanceof Error ? err.message : "invalid_request" },
+          { status: 400 },
+        );
+      }
+      try {
+        const rpc = await hubStub(env, teamId).fetch("https://hub/runner/rpc", {
+          method: "POST",
+          body: JSON.stringify({
+            kind: "file_read",
+            agentId,
+            name,
+            ...(encoding === "base64" ? { encoding: "base64" } : {}),
+          }),
         });
         const body = (await rpc.json()) as {
           ok?: boolean;
@@ -1116,6 +1195,8 @@ export default {
           size?: number;
           text?: string;
           truncated?: boolean;
+          encoding?: string;
+          dataBase64?: string;
           error?: string;
         };
         if (!rpc.ok) {
@@ -1123,6 +1204,16 @@ export default {
         }
         if (body.ok === false) {
           return json({ error: body.error ?? "file rejected" }, { status: 400 });
+        }
+        if (encoding === "base64") {
+          return json({
+            agentId,
+            teamId,
+            name: body.name ?? name,
+            size: body.size ?? 0,
+            encoding: "base64",
+            dataBase64: body.dataBase64 ?? "",
+          });
         }
         return json({
           agentId,

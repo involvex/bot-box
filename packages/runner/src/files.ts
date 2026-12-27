@@ -1,9 +1,18 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   assertAgentId,
   assertFileId,
   assertWorkspaceRelative,
+  bytesToBase64,
   decodeFileChunks,
   encodeFileTransfer,
   FILE_MAX_BYTES,
@@ -16,6 +25,9 @@ export const FILE_PREVIEW_MAX_BYTES = 64 * 1024;
 
 /** Sync file_write RPC cap (WS frame budget). Larger uploads use POST /v1/files chunks. */
 export const FILE_WRITE_RPC_MAX_BYTES = 512 * 1024;
+
+/** Sync file_read base64 cap so the RPC JSON stays under the 900 KiB WS frame budget. */
+export const FILE_READ_RPC_MAX_BYTES = 512 * 1024;
 
 export type WorkspaceEntry = {
   name: string;
@@ -35,6 +47,7 @@ export type RunnerFileMessage = {
   dataBase64?: string;
   text?: string;
   last?: boolean;
+  encoding?: string;
 };
 
 type PartialTransfer = {
@@ -190,6 +203,69 @@ export function readWorkspacePreview(
   };
 }
 
+export function readWorkspaceBase64(
+  root: string,
+  agentId: string,
+  name: string,
+): { name: string; size: number; encoding: "base64"; dataBase64: string } {
+  const bytes = readWorkspaceBytes(root, agentId, name);
+  if (bytes.length > FILE_READ_RPC_MAX_BYTES) throw new Error("file too large");
+  return {
+    name: assertWorkspaceRelative(name),
+    size: bytes.length,
+    encoding: "base64",
+    dataBase64: bytesToBase64(bytes),
+  };
+}
+
+export function mkdirWorkspace(root: string, agentId: string, name: string): { name: string } {
+  const rel = assertWorkspaceRelative(name);
+  const target = workspaceFilePath(root, agentId, rel);
+  try {
+    const stats = statSync(target);
+    if (stats.isDirectory()) return { name: rel };
+    throw new Error("not a directory");
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message === "not a directory" || err.message === "path escapes workspace")
+    ) {
+      throw err;
+    }
+  }
+  mkdirSync(target, { recursive: true });
+  return { name: rel };
+}
+
+export function deleteWorkspaceEntry(
+  root: string,
+  agentId: string,
+  name: string,
+): { name: string } {
+  const rel = assertWorkspaceRelative(name);
+  const target = workspaceFilePath(root, agentId, rel);
+  let stats;
+  try {
+    stats = statSync(target);
+  } catch {
+    throw new Error("file not found");
+  }
+  if (stats.isDirectory()) {
+    try {
+      rmdirSync(target);
+    } catch (err) {
+      const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+      if (code === "ENOTEMPTY" || code === "EEXIST") throw new Error("directory not empty");
+      throw new Error("file rejected");
+    }
+  } else if (stats.isFile()) {
+    unlinkSync(target);
+  } else {
+    throw new Error("not a file");
+  }
+  return { name: rel };
+}
+
 export function readWorkspaceBytes(root: string, agentId: string, name: string): Uint8Array {
   const target = workspaceFilePath(root, agentId, name);
   let size = 0;
@@ -244,6 +320,8 @@ export function publicFileError(err: unknown): string {
     "file not found",
     "too many file transfers",
     "not a directory",
+    "directory not empty",
+    "invalid encoding",
   ]);
   return allowed.has(message) ? message : "file rejected";
 }
@@ -251,7 +329,9 @@ export function publicFileError(err: unknown): string {
 export type FileRpcResult =
   | { ok: true; items: WorkspaceEntry[] }
   | { ok: true; name: string; size: number; text: string; truncated: boolean }
+  | { ok: true; name: string; size: number; encoding: "base64"; dataBase64: string }
   | { ok: true; name: string; size: number }
+  | { ok: true; name: string }
   | { ok: false; error: string };
 
 function decodeWriteBytes(msg: RunnerFileMessage): Uint8Array {
@@ -290,8 +370,33 @@ export function handleFileRpc(root: string, msg: RunnerFileMessage): FileRpcResu
     try {
       const agentId = assertAgentId(msg.agentId ?? "");
       const name = assertWorkspaceRelative(msg.name ?? "");
+      const encoding = typeof msg.encoding === "string" ? msg.encoding.trim() : "";
+      if (encoding && encoding !== "utf8" && encoding !== "base64") {
+        throw new Error("invalid encoding");
+      }
+      if (encoding === "base64") {
+        return { ok: true, ...readWorkspaceBase64(root, agentId, name) };
+      }
       const preview = readWorkspacePreview(root, agentId, name);
       return { ok: true, ...preview };
+    } catch (err) {
+      return { ok: false, error: publicFileError(err) };
+    }
+  }
+  if (msg.kind === "file_mkdir") {
+    try {
+      const agentId = assertAgentId(msg.agentId ?? "");
+      const name = assertWorkspaceRelative(msg.name ?? "");
+      return { ok: true, ...mkdirWorkspace(root, agentId, name) };
+    } catch (err) {
+      return { ok: false, error: publicFileError(err) };
+    }
+  }
+  if (msg.kind === "file_delete") {
+    try {
+      const agentId = assertAgentId(msg.agentId ?? "");
+      const name = assertWorkspaceRelative(msg.name ?? "");
+      return { ok: true, ...deleteWorkspaceEntry(root, agentId, name) };
     } catch (err) {
       return { ok: false, error: publicFileError(err) };
     }

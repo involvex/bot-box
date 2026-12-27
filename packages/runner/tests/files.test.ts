@@ -142,6 +142,56 @@ describe("workspace files", () => {
       expect(
         handleFileRpc(root, { kind: "file_write", agentId: "agent_1", name: "x.txt" }),
       ).toEqual({ ok: false, error: "invalid chunk" });
+      expect(
+        handleFileRpc(root, {
+          kind: "file_read",
+          agentId: "agent_1",
+          name: "bin.dat",
+          encoding: "base64",
+        }),
+      ).toEqual({
+        ok: true,
+        name: "bin.dat",
+        size: 3,
+        encoding: "base64",
+        dataBase64: Buffer.from([1, 2, 3]).toString("base64"),
+      });
+      expect(
+        handleFileRpc(root, {
+          kind: "file_read",
+          agentId: "agent_1",
+          name: "hello.txt",
+          encoding: "hex",
+        }),
+      ).toEqual({ ok: false, error: "invalid encoding" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("mkdir survives listing and delete removes a file", () => {
+    const root = tempRoot();
+    try {
+      expect(
+        handleFileRpc(root, { kind: "file_mkdir", agentId: "agent_1", name: "notes" }),
+      ).toEqual({ ok: true, name: "notes" });
+      writeWorkspaceBytes(root, "agent_1", "notes/a.txt", new TextEncoder().encode("a"));
+      const listed = listWorkspaceEntries(root, "agent_1");
+      expect(listed.some((row) => row.name === "notes" && row.kind === "dir")).toBe(true);
+      expect(
+        handleFileRpc(root, { kind: "file_delete", agentId: "agent_1", name: "notes" }),
+      ).toEqual({ ok: false, error: "directory not empty" });
+      expect(
+        handleFileRpc(root, { kind: "file_delete", agentId: "agent_1", name: "notes/a.txt" }),
+      ).toEqual({ ok: true, name: "notes/a.txt" });
+      expect(listWorkspaceEntries(root, "agent_1", "notes")).toEqual([]);
+      expect(
+        handleFileRpc(root, { kind: "file_delete", agentId: "agent_1", name: "notes" }),
+      ).toEqual({ ok: true, name: "notes" });
+      expect(listWorkspaceEntries(root, "agent_1").some((row) => row.name === "notes")).toBe(false);
+      expect(
+        handleFileRpc(root, { kind: "file_mkdir", agentId: "agent_1", name: "../escape" }),
+      ).toEqual({ ok: false, error: "invalid file name" });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

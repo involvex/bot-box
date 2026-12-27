@@ -931,38 +931,57 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         } else {
             for (index, entry) in s.files_entries.iter().enumerate() {
                 let name = entry.name.clone();
+                let save_name = entry.name.clone();
+                let delete_name = entry.name.clone();
                 let is_dir = entry.is_dir();
                 let label = entry.line();
                 let action = if is_dir { "Open" } else { "Pull" };
-                rows = rows.child(
-                    row()
-                        .key(format!("file-row-{index}"))
-                        .w_full()
-                        .gap(8.0)
-                        .center_y()
-                        .padding(8.0)
-                        .radius(RADIUS)
-                        .fill(k.c.layer_01)
-                        .border(1.0, k.c.border_muted)
-                        .child(
-                            text(label)
-                                .font(FONT_UI)
-                                .color(k.c.text_base)
-                                .grow(1.0),
-                        )
-                        .child(
-                            Button::new(action)
-                                .on_press(move |st: &mut State| {
-                                    if is_dir {
-                                        crate::files::open_dir(st, name.clone());
-                                    } else {
-                                        crate::files::pull(st, name.clone());
-                                    }
-                                })
-                                .build(&k)
-                                .key(format!("file-open-{index}")),
-                        ),
+                let mut file_row = row()
+                    .key(format!("file-row-{index}"))
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .padding(8.0)
+                    .radius(RADIUS)
+                    .fill(k.c.layer_01)
+                    .border(1.0, k.c.border_muted)
+                    .child(
+                        text(label)
+                            .font(FONT_UI)
+                            .color(k.c.text_base)
+                            .grow(1.0),
+                    )
+                    .child(
+                        Button::new(action)
+                            .on_press(move |st: &mut State| {
+                                if is_dir {
+                                    crate::files::open_dir(st, name.clone());
+                                } else {
+                                    crate::files::pull(st, name.clone());
+                                }
+                            })
+                            .build(&k)
+                            .key(format!("file-open-{index}")),
+                    );
+                if !is_dir {
+                    file_row = file_row.child(
+                        Button::new("Save")
+                            .on_press(move |st: &mut State| {
+                                crate::files::save(st, save_name.clone());
+                            })
+                            .build(&k)
+                            .key(format!("file-save-{index}")),
+                    );
+                }
+                file_row = file_row.child(
+                    Button::new("Delete")
+                        .on_press(move |st: &mut State| {
+                            crate::files::remove(st, delete_name.clone());
+                        })
+                        .build(&k)
+                        .key(format!("file-delete-{index}")),
                 );
+                rows = rows.child(file_row);
             }
         }
         let preview_title = if s.files_preview_name.is_empty() {
@@ -971,7 +990,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             s.files_preview_name.clone()
         };
         let preview_body = if s.files_preview.is_empty() {
-            "Pull a file to preview UTF-8 text (up to 64 KiB).".into()
+            "Pull a file to preview UTF-8 text (up to 64 KiB). Save writes bytes to the device.".into()
         } else {
             s.files_preview.clone()
         };
@@ -1022,6 +1041,37 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     ),
             )
             .child(rows)
+            .child(
+                col()
+                    .key("files-mkdir")
+                    .w_full()
+                    .gap(8.0)
+                    .padding(8.0)
+                    .radius(RADIUS)
+                    .fill(k.c.layer_01)
+                    .border(1.0, k.c.border_muted)
+                    .child(
+                        text("New folder")
+                            .font(FONT_UI_SEMIBOLD)
+                            .color(k.c.text_base),
+                    )
+                    .child(
+                        TextInput::new(&s.files_mkdir_name)
+                            .placeholder("folder")
+                            .label("Name")
+                            .width(None)
+                            .height(36.0)
+                            .on_edit(|st: &mut State| &mut st.files_mkdir_name)
+                            .build(&k)
+                            .key("files-mkdir-name"),
+                    )
+                    .child(
+                        Button::new("Create folder")
+                            .on_press(|st: &mut State| crate::files::mkdir(st))
+                            .build(&k)
+                            .key("files-mkdir-create"),
+                    ),
+            )
             .child(
                 col()
                     .key("files-upload")

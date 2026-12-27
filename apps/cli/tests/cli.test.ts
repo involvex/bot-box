@@ -142,6 +142,57 @@ describe("runCli", () => {
     expect(headers[0]?.authorization).toBeUndefined();
   });
 
+  test("files mkdir and rm hit workspace routes", async () => {
+    const calls: Array<{ method?: string; url: string; body: unknown }> = [];
+    const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({
+        method: init?.method,
+        url,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: url.includes("/mkdir") ? 201 : 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const mkdirCode = await runCli(
+      ["--json", "--team", "ops", "files", "mkdir", "--agent", "agent_1", "--name", "notes"],
+      { fetch, stdout: () => {}, stderr: () => {} },
+    );
+    const rmCode = await runCli(
+      ["--json", "--team", "ops", "files", "rm", "--agent", "agent_1", "--name", "notes/a.txt"],
+      { fetch, stdout: () => {}, stderr: () => {} },
+    );
+    expect(mkdirCode).toBe(0);
+    expect(rmCode).toBe(0);
+    expect(calls[0]?.url).toContain("/v1/workspace/mkdir");
+    expect(calls[0]?.body).toEqual({ agentId: "agent_1", name: "notes", teamId: "ops" });
+    expect(calls[1]?.method).toBe("DELETE");
+    expect(calls[1]?.url).toContain("/v1/workspace/files?");
+    expect(calls[1]?.url).toContain("name=notes%2Fa.txt");
+  });
+
+  test("files cat --base64 requests encoding", async () => {
+    const urls: string[] = [];
+    const code = await runCli(
+      ["--json", "files", "cat", "--agent", "agent_1", "--name", "shot.png", "--base64"],
+      {
+        fetch: async (input) => {
+          urls.push(String(input));
+          return new Response(
+            JSON.stringify({ name: "shot.png", encoding: "base64", dataBase64: "AQID" }),
+            { headers: { "content-type": "application/json" } },
+          );
+        },
+        stdout: () => {},
+        stderr: () => {},
+      },
+    );
+    expect(code).toBe(0);
+    expect(urls[0]).toContain("encoding=base64");
+  });
+
   test("unknown command exits 2", async () => {
     const err: string[] = [];
     const code = await runCli(["nope"], {

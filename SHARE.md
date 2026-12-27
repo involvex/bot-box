@@ -1,5 +1,51 @@
 # Share draft
 
+## Binary file pull + save
+
+### Audience
+
+Operators browsing a runner workspace from the Bot-Box shell who need a PNG or other binary file on the phone or desktop, not only a UTF-8 preview.
+
+### Announcement
+
+The Files tab can now Save a workspace file. Pull still shows a UTF-8 preview up to 64 KiB. Save asks the worker for `GET /v1/workspace/files/content?encoding=base64` (up to 512 KiB), writes the bytes under `BOTBOX_DOWNLOAD_DIR` or `~/BotBox/Downloads`, and tries to open the saved `file://` URL. `botbox files cat --base64` returns the same payload. Larger files still use chunked `POST /v1/files/pull`.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
+
+## Files tab delete / new folder
+
+### Audience
+
+Someone managing a runner workspace from the Bot-Box shell or `botbox` CLI who needs to create a folder or remove a file without dropping to the runner machine.
+
+### Announcement
+
+The Files tab now has New folder and Delete. The worker forwards `file_mkdir` and `file_delete` over the existing SessionHub RPC, with paths checked by `assertWorkspaceRelative`. A created folder stays after Refresh. A deleted file disappears from `file_list`. Empty folders can be removed; a non-empty folder is refused. The same operations are `botbox files mkdir` and `botbox files rm`.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
+
 ## Agent messages in the shell
 
 ### Audience
