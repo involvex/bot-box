@@ -154,6 +154,115 @@ describe("POST /v1/files", () => {
   });
 });
 
+describe("workspace file RPC routes", () => {
+  test("reads utf8 preview by default and base64 when asked", async () => {
+    const env = fakeRpcEnv((body) => {
+      const msg = JSON.parse(body) as { kind?: string; encoding?: string; name?: string };
+      expect(msg.kind).toBe("file_read");
+      if (msg.encoding === "base64") {
+        return {
+          ok: true,
+          name: msg.name,
+          size: 3,
+          encoding: "base64",
+          dataBase64: "AQID",
+        };
+      }
+      return { ok: true, name: msg.name, size: 8, text: "hi there", truncated: false };
+    });
+    const preview = await worker.fetch(
+      new Request(
+        "https://worker.test/v1/workspace/files/content?agentId=agent_1&name=hello.txt&teamId=global",
+      ),
+      env,
+    );
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ text: "hi there", truncated: false });
+
+    const binary = await worker.fetch(
+      new Request(
+        "https://worker.test/v1/workspace/files/content?agentId=agent_1&name=shot.png&teamId=global&encoding=base64",
+      ),
+      env,
+    );
+    expect(binary.status).toBe(200);
+    expect(await binary.json()).toMatchObject({
+      encoding: "base64",
+      dataBase64: "AQID",
+      name: "shot.png",
+    });
+  });
+
+  test("mkdir and delete forward runner RPC", async () => {
+    const kinds: string[] = [];
+    const env = fakeRpcEnv((body) => {
+      const msg = JSON.parse(body) as { kind?: string; name?: string };
+      kinds.push(msg.kind ?? "");
+      return { ok: true, name: msg.name };
+    });
+    const mkdir = await worker.fetch(
+      new Request("https://worker.test/v1/workspace/mkdir", {
+        method: "POST",
+        body: JSON.stringify({ agentId: "agent_1", name: "notes", teamId: "global" }),
+      }),
+      env,
+    );
+    expect(mkdir.status).toBe(201);
+    expect(await mkdir.json()).toMatchObject({ ok: true, name: "notes" });
+
+    const removed = await worker.fetch(
+      new Request(
+        "https://worker.test/v1/workspace/files?agentId=agent_1&name=notes%2Fa.txt&teamId=global",
+        { method: "DELETE" },
+      ),
+      env,
+    );
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toMatchObject({ ok: true, name: "notes/a.txt" });
+    expect(kinds).toEqual(["file_mkdir", "file_delete"]);
+  });
+
+  test("rejects a path escape on delete", async () => {
+    const env = fakeRpcEnv(() => ({ ok: true }));
+    const res = await worker.fetch(
+      new Request(
+        "https://worker.test/v1/workspace/files?agentId=agent_1&name=../secret&teamId=global",
+        { method: "DELETE" },
+      ),
+      env,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid file name" });
+  });
+});
+
+function fakeRpcEnv(reply: (body: string) => Record<string, unknown>): Env {
+  return {
+    DB: {
+      prepare() {
+        throw new Error("no d1");
+      },
+    },
+    SESSION_HUB: {
+      idFromName() {
+        return "global";
+      },
+      get() {
+        return {
+          fetch: async (input: Request | string, init?: RequestInit) => {
+            const url = typeof input === "string" ? input : input.url;
+            if (url.includes("/runner/rpc")) {
+              const body = init?.body ?? (typeof input === "string" ? "" : await input.text());
+              return new Response(JSON.stringify(reply(String(body))));
+            }
+            return new Response(JSON.stringify({ error: "runner_unavailable" }), { status: 503 });
+          },
+        };
+      },
+    },
+  } as unknown as Env;
+}
+
 function fakeEnv(forwarded: string[], forwardStatus: number): Env {
   return {
     DB: {

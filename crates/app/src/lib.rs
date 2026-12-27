@@ -90,6 +90,7 @@ pub struct State {
     pub files_preview: String,
     pub files_upload_name: TextEdit,
     pub files_upload_body: TextEdit,
+    pub files_mkdir_name: TextEdit,
     pub messages_open: bool,
     pub messages_items: Vec<MessageEntry>,
     pub messages_from: TextEdit,
@@ -191,6 +192,7 @@ impl Default for State {
             files_preview: String::new(),
             files_upload_name: TextEdit::new("note.txt"),
             files_upload_body: TextEdit::new(""),
+            files_mkdir_name: TextEdit::new("folder"),
             messages_open: false,
             messages_items: Vec::new(),
             messages_from: TextEdit::new("agent_1"),
@@ -290,7 +292,7 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let c = queue::poll(state);
     let d = teams::poll(state);
     let e = pairing_browser::poll(state);
-    let f = files::poll(state);
+    let f = files::poll(state, tx);
     let g = agents::poll(state);
     let h = messages::poll(state);
     a || b || c || d || e || f || g || h
@@ -677,6 +679,8 @@ mod tests {
         assert!(rt.find("files-refresh").is_some());
         assert!(rt.find("files-up").is_some());
         assert!(rt.find("files-preview").is_some());
+        assert!(rt.find("files-mkdir").is_some());
+        assert!(rt.find("files-mkdir-create").is_some());
         assert!(rt.find("content").is_none());
         assert!(rt.state.files_status.contains("Listing") || rt.state.files_status.contains("error"));
     }

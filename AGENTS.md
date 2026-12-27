@@ -68,8 +68,8 @@
 - Keep `.rune-pin.json` in the repo so `rune check` uses that rev's required patches (this pin lists none). A CLI newer than the workspace pin can otherwise demand a different patch list.
 - This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.
-- Workspace browser: `GET /v1/workspace/files?agentId=&teamId=&prefix=`, `…/content?name=`, and `POST /v1/workspace/files` (`text` or `dataBase64`, ≤512 KiB) use SessionHub `/runner/rpc` (`file_list` / `file_read` / `file_write`). Shell Files tab Put + `botbox files put --data` / `--sync`. Larger uploads stay on chunked `POST /v1/files`. Catalog `GET /v1/files` remains D1 metadata only.
-- `bun run smoke` asserts health, runner connected, and workspace put/list/read.
+- Workspace browser: `GET /v1/workspace/files?agentId=&teamId=&prefix=`, `…/content?name=` (UTF-8 preview default; `encoding=base64` for bytes ≤512 KiB), `POST /v1/workspace/files` (`text` or `dataBase64`, ≤512 KiB), `POST /v1/workspace/mkdir`, and `DELETE /v1/workspace/files?name=` use SessionHub `/runner/rpc` (`file_list` / `file_read` / `file_write` / `file_mkdir` / `file_delete`). Shell Files tab Put / Save / Delete / New folder + `botbox files put --data` / `--sync` / `cat --base64` / `rm` / `mkdir`. Larger uploads stay on chunked `POST /v1/files`. Catalog `GET /v1/files` remains D1 metadata only. Save writes to `BOTBOX_DOWNLOAD_DIR` or `~/BotBox/Downloads` and tries `file://` open.
+- `bun run smoke` asserts health, runner connected, and workspace put/list/read/mkdir/rm/base64.
 - OpenCode on the runner uses `/api/session` plus `/api/event` in the agent directory. `OPENCODE_SERVER_PASSWORD` stays on the runner (HTTP Basic user `opencode`). Other local gateways stay on chat completions.
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. Only loopback and private LAN hosts are allowed. A Model field next to the provider chips sends `ChatStreamRequest.model` (empty falls back to the profile default) and the stream header shows the resolved id.
 - Chat turns persist in D1 `chat_turns` (not `messages`). Worker appends the latest user on `/v1/chat/stream` and the assistant on `done`; `GET /v1/sessions/:sessionId/turns` resumes. The shell sends the last N turns in `messages` and reloads on startup / agent switch. Toolbar **New chat** mints `ses_{agentId}_{…}`, clears in-memory stream/history only (old session stays resumable in D1); agent switch returns to default `ses_{agentId}`.
@@ -87,7 +87,7 @@
 
 ## Current work
 
-- See [Roadmap.md](Roadmap.md). Hygiene Now cut landed (team tokens, review-queue auth, x86_64 APK); Later items wait. R2 parked under Blocked.
+- See [Roadmap.md](Roadmap.md). Files cut landed (binary pull/save, delete/mkdir). Later items wait. R2 parked under Blocked.
 
 ## Learned preferences
 

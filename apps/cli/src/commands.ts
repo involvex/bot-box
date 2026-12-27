@@ -21,7 +21,7 @@ Commands:
   pair-complete <code>
   runner-status
   teams list|create|get <id>|rotate <id>|delete <id>
-  files list [--agent ID] [--prefix PATH]|cat|put [--data|--file] [--sync]|pull
+  files list [--agent ID] [--prefix PATH]|cat [--base64]|put [--data|--file] [--sync]|pull|rm|mkdir
   market list|get <id>|install <id>|submit|submissions|approve <id>|reject <id>
   queue list [--status pending]|create|approve <taskId>|reject <taskId>
   chat --agent <id> --provider <profileId> --message <text>
@@ -235,6 +235,7 @@ async function filesCommand(
         name,
         teamId: flags.team,
       });
+      if (options.base64 === true) q.set("encoding", "base64");
       const { data } = await api(client, "GET", `/v1/workspace/files/content?${q}`);
       print(flags, printer, data);
       return 0;
@@ -292,9 +293,32 @@ async function filesCommand(
       });
       return 0;
     }
+    case "rm": {
+      const agentId = requireOpt(options, "agent", "agent");
+      const name = requireOpt(options, "name", "name");
+      const q = new URLSearchParams({
+        agentId,
+        name,
+        teamId: flags.team,
+      });
+      const { data } = await api(client, "DELETE", `/v1/workspace/files?${q}`);
+      print(flags, printer, data);
+      return 0;
+    }
+    case "mkdir": {
+      const agentId = requireOpt(options, "agent", "agent");
+      const name = requireOpt(options, "name", "name");
+      const { data } = await api(client, "POST", "/v1/workspace/mkdir", {
+        agentId,
+        name,
+        ...teamBody,
+      });
+      print(flags, printer, data);
+      return 0;
+    }
     default:
       printer.err(
-        "usage: botbox files list|cat|put|pull  (put --data/--file; --sync for workspace RPC)",
+        "usage: botbox files list|cat|put|pull|rm|mkdir  (put --data/--file; --sync for workspace RPC; cat --base64)",
       );
       return 2;
   }

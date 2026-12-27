@@ -4,18 +4,15 @@ Scope: keep every item shippable with the current hybrid cut (Cloudflare Worker 
 
 ## Now
 
-The hygiene cut landed. Promote from Later when the next ship starts.
+The files cut landed. Promote from Later when the next ship starts.
 
-- [x] **Team token hygiene** — require an exact join token for all non-`global` teams, close the active runner socket on rotate, and add `DELETE /v1/teams/:id`. Done when a rotated token cannot rejoin and a deleted team disappears from the pairing UI and Rune strip.
-- [x] **Review-queue auth** — gate marketplace submit/approve/reject with `BOTBOX_OPERATOR_TOKEN` (supplied via `botbox --token` / shell settings). Done when unauthenticated approve returns 401 while install/list stay open.
-- [x] **x86_64 Android release artifact** — add a second android job entry in `.github/workflows/release.yml` for `--abi x86_64`; xtask already accepts both ABIs. Done when a tagged release attaches arm64-v8a and x86_64 APKs.
+- [x] **Binary file pull + save** — extend workspace `file_read` with a `base64` mode and let the Rune Files tab save bytes to the device; keep the current 64 KiB UTF-8 preview as default. Done when a pulled PNG opens on the phone.
+- [x] **File actions** — Delete and New folder in the Files tab, plus `botbox files rm/mkdir`, reusing `assertWorkspaceRelative`. Done when a created folder survives a refresh and a deleted file disappears from `file_list`.
 
 ## Later
 
 Useful, still local-first; land after the Now cut settles.
 
-- [ ] **Binary file pull + save** — extend workspace `file_read` with a `base64` mode and let the Rune Files tab save bytes to the device; keep the current 64 KiB UTF-8 preview as default. Done when a pulled PNG opens on the phone.
-- [ ] **File actions** — Delete and New folder in the Files tab, plus `botbox files rm/mkdir`, reusing `assertWorkspaceRelative`. Done when a created folder survives a refresh and a deleted file disappears from `file_list`.
 - [ ] **Session list UI** — list persisted sessions per agent (after the Now persistence item), switch/resume, and delete. Done when a workspace restart shows the same session list.
 - [ ] **Client WebSocket live updates** — make the Rune shell subscribe to `/v1/sessions/ws` in addition to SSE so queue, file, and agent messages arrive without polling a screen. Done when two clients see the same approval event live.
 - [ ] **Attachment upload from phone** — pick an image/small file and push it through the existing chunked `POST /v1/files` path (48 KiB frames, 32 MiB cap). Done when the byte lands in the runner workspace and `file_meta` matches its hash.
@@ -33,6 +30,8 @@ Useful, still local-first; land after the Now cut settles.
 Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per item — no paid ads, boosts, or cold outreach.
 
 - [x] Share agent messages in the shell: free announcement draft in SHARE.md
+- [ ] Share binary file pull + save: free announcement draft in SHARE.md
+- [ ] Share Files tab delete / new folder: free announcement draft in SHARE.md
 - [ ] Share Agent CRUD: free announcement draft in SHARE.md
 - [ ] Share custom provider profiles: free announcement draft in SHARE.md
 - [ ] Share new chat / session reset: free announcement draft in SHARE.md
@@ -65,6 +64,8 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Binary file pull + save: workspace `file_read` keeps the 64 KiB UTF-8 preview by default; `encoding=base64` returns bytes up to 512 KiB; Files tab Save writes to the device and tries `file://` open
+- [x] File actions: runner `file_mkdir` / `file_delete`, `POST /v1/workspace/mkdir`, `DELETE /v1/workspace/files`, Files tab New folder / Delete, `botbox files mkdir|rm`; created folders survive refresh and deleted files leave `file_list`
 - [x] Team token hygiene: non-`global` join requires a non-empty exact token; rotate/delete close the runner socket; `DELETE /v1/teams/:id` (not `global`); pairing UI delete + Rune `Refresh teams`
 - [x] Review-queue auth: marketplace submit/approve/reject require `BOTBOX_OPERATOR_TOKEN`; `botbox --token` / env; Market tab operator field; unauthenticated approve is 401; list/install stay open
 - [x] x86_64 Android release artifact: release workflow builds and attaches arm64-v8a and x86_64 APKs

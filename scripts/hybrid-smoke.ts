@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Local hybrid smoke: start worker + runner, assert /v1/health, a connected
- * runner on the default team, and workspace file put/list/read, then tear down.
+ * runner on the default team, and workspace put/list/read/mkdir/rm/base64, then tear down.
  *
  * Env:
  *   BOTBOX_SMOKE_PORT — worker port (default 18787, avoids colliding with 8787)
@@ -236,7 +236,78 @@ async function main() {
   }
   log(`read ok (${content.body.name ?? SMOKE_FILE})`);
 
-  log("ok — health + runner + workspace put/list/read");
+  const mkdir = await fetchJson<{ ok?: boolean; name?: string; error?: string }>(
+    "/v1/workspace/mkdir",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: AGENT_ID, name: "smoke-dir", teamId: TEAM_ID }),
+    },
+  );
+  if (mkdir.status !== 201 || mkdir.body.ok !== true || mkdir.body.name !== "smoke-dir") {
+    fail(`workspace mkdir failed: HTTP ${mkdir.status} ${JSON.stringify(mkdir.body)}`);
+  }
+  const afterMkdir = await fetchJson<{ items?: Array<{ name?: string; kind?: string }> }>(
+    `/v1/workspace/files?agentId=${encodeURIComponent(AGENT_ID)}&teamId=${encodeURIComponent(TEAM_ID)}`,
+  );
+  if (!afterMkdir.body.items?.some((item) => item.name === "smoke-dir" && item.kind === "dir")) {
+    fail(`workspace list missing smoke-dir: ${JSON.stringify(afterMkdir.body.items)}`);
+  }
+  log("mkdir ok (smoke-dir)");
+
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const pngPut = await fetchJson<{ ok?: boolean; size?: number; error?: string }>(
+    "/v1/workspace/files",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        agentId: AGENT_ID,
+        name: "smoke.png",
+        dataBase64: png.toString("base64"),
+        teamId: TEAM_ID,
+      }),
+    },
+  );
+  if (pngPut.status !== 201 || pngPut.body.ok !== true) {
+    fail(`workspace png put failed: HTTP ${pngPut.status} ${JSON.stringify(pngPut.body)}`);
+  }
+  const pngRead = await fetchJson<{
+    encoding?: string;
+    dataBase64?: string;
+    size?: number;
+    error?: string;
+  }>(
+    `/v1/workspace/files/content?agentId=${encodeURIComponent(AGENT_ID)}&name=smoke.png&teamId=${encodeURIComponent(TEAM_ID)}&encoding=base64`,
+  );
+  if (
+    pngRead.status !== 200 ||
+    pngRead.body.encoding !== "base64" ||
+    pngRead.body.dataBase64 !== png.toString("base64")
+  ) {
+    fail(`workspace png read failed: HTTP ${pngRead.status} ${JSON.stringify(pngRead.body)}`);
+  }
+  log(`png base64 ok (${pngRead.body.size ?? png.length} B)`);
+
+  const removed = await fetchJson<{ ok?: boolean; name?: string; error?: string }>(
+    `/v1/workspace/files?agentId=${encodeURIComponent(AGENT_ID)}&name=${encodeURIComponent(SMOKE_FILE)}&teamId=${encodeURIComponent(TEAM_ID)}`,
+    { method: "DELETE" },
+  );
+  if (removed.status !== 200 || removed.body.ok !== true) {
+    fail(`workspace delete failed: HTTP ${removed.status} ${JSON.stringify(removed.body)}`);
+  }
+  const afterRm = await fetchJson<{ items?: Array<{ name?: string }> }>(
+    `/v1/workspace/files?agentId=${encodeURIComponent(AGENT_ID)}&teamId=${encodeURIComponent(TEAM_ID)}`,
+  );
+  if (afterRm.body.items?.some((item) => item.name === SMOKE_FILE)) {
+    fail(`workspace list still has ${SMOKE_FILE}: ${JSON.stringify(afterRm.body.items)}`);
+  }
+  log(`rm ok (${SMOKE_FILE} gone)`);
+
+  log("ok — health + runner + workspace put/list/read/mkdir/rm/base64");
   cleanup();
   process.exit(0);
 }
