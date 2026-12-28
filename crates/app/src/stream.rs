@@ -119,6 +119,8 @@ pub fn begin_turn(state: &mut State) {
     sync_session_id(state);
     state.streaming = true;
     state.turn_assistant.clear();
+    state.avatar_tool = None;
+    state.avatar_error_agent = None;
     state.chat_history.push(ChatTurn {
         role: "user".into(),
         content: prompt.clone(),
@@ -300,6 +302,8 @@ pub fn select_agent(state: &mut State, index: usize) {
     state.turn_assistant.clear();
     state.stream.clear();
     state.streaming = false;
+    state.avatar_tool = None;
+    state.avatar_error_agent = None;
     resume_session(state);
 }
 
@@ -316,6 +320,8 @@ pub fn new_chat(state: &mut State) {
     state.turn_assistant.clear();
     state.stream.clear();
     state.streaming = false;
+    state.avatar_tool = None;
+    state.avatar_error_agent = None;
     state.screen = 0;
 }
 
@@ -470,9 +476,7 @@ pub fn friendly_worker_error(worker_url: &str, err: &str) -> String {
         || lower.contains("failed to connect")
         || lower.contains("actively refused")
     {
-        format!(
-            "Worker unreachable at {worker_url}. Start bun run --filter @botbox/worker dev"
-        )
+        format!("Worker unreachable at {worker_url}. Start bun run --filter @botbox/worker dev")
     } else {
         err.to_string()
     }
@@ -524,13 +528,28 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
             state.turn_assistant.push_str(text);
             state.stream.push_str(text);
         }
-        BotBoxEvent::ToolCall { name, .. } => push_line(state, &format!("[{name}]")),
-        BotBoxEvent::Error { code, message, .. } => {
+        BotBoxEvent::ToolCall { name, .. } => {
+            state.avatar_tool = Some(name.clone());
+            push_line(state, &format!("[{name}]"));
+        }
+        BotBoxEvent::Error {
+            code,
+            message,
+            agent_id,
+            ..
+        } => {
             state.turn_assistant.clear();
+            state.avatar_tool = None;
+            state.avatar_error_agent = agent_id.clone().or_else(|| {
+                state
+                    .agents
+                    .get(state.agent_index)
+                    .map(|agent| agent.id.clone())
+            });
             state.status_line = format!("{code}: {message}");
             state.streaming = false;
         }
-        BotBoxEvent::Done { .. } => {
+        BotBoxEvent::Done { agent_id, .. } => {
             if !state.turn_assistant.is_empty() {
                 state.chat_history.push(ChatTurn {
                     role: "assistant".into(),
@@ -541,11 +560,14 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
             if !state.stream.ends_with('\n') {
                 state.stream.push('\n');
             }
+            state.avatar_tool = None;
             state.streaming = false;
+            crate::avatar::stamp_gesture(state, crate::avatar::Gesture::Hop, agent_id, 0.45);
         }
         BotBoxEvent::RunnerStatus { status, .. } => state.runner_status = status.clone(),
         BotBoxEvent::QueueStatus {
             task_id,
+            agent_id,
             status,
             detail,
             ..
@@ -558,9 +580,13 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
             {
                 item.status = status.clone();
                 item.detail = extra;
+                if item.agent_id.is_empty() {
+                    item.agent_id = agent_id.clone();
+                }
             } else {
                 state.queue_items.push(crate::QueueItem {
                     task_id: task_id.clone(),
+                    agent_id: agent_id.clone(),
                     status: status.clone(),
                     detail: extra,
                 });
@@ -600,6 +626,12 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
                         body: body.clone(),
                         created_at: created_at.clone(),
                     },
+                );
+                crate::avatar::stamp_gesture(
+                    state,
+                    crate::avatar::Gesture::Glance,
+                    to_agent_id,
+                    0.7,
                 );
             }
         }
@@ -760,7 +792,10 @@ fn http_get_json(endpoint: &WorkerEndpoint, path: &str) -> Result<String, String
         return Err(format!("worker HTTP {status_line}"));
     }
     let mut body = raw[header_end + 4..].to_vec();
-    if headers.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+    if headers
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
         let mut decoded = Vec::new();
         loop {
             let (piece, done) = drain_chunked(&mut body)?;
@@ -822,7 +857,9 @@ fn post_provider_profile(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), S
         "POST /v1/providers HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    stream.write_all(header.as_bytes()).map_err(|err| err.to_string())?;
+    stream
+        .write_all(header.as_bytes())
+        .map_err(|err| err.to_string())?;
     stream.write_all(body).map_err(|err| err.to_string())?;
 
     let mut raw = Vec::new();
@@ -878,7 +915,9 @@ fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
         "POST /v1/chat/stream HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nAccept: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    stream.write_all(header.as_bytes()).map_err(|err| err.to_string())?;
+    stream
+        .write_all(header.as_bytes())
+        .map_err(|err| err.to_string())?;
     stream.write_all(body).map_err(|err| err.to_string())?;
 
     let mut raw = Vec::new();
@@ -889,7 +928,9 @@ fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
     if !status.contains(" 200 ") && !status.ends_with(" 200") {
         return Err(format!("worker HTTP {status}"));
     }
-    let chunked = header_text.to_ascii_lowercase().contains("transfer-encoding: chunked");
+    let chunked = header_text
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked");
     raw.drain(..header_end + 4);
     let mut parser = SseParser::new();
     let mut emit = |bytes: &[u8]| {
@@ -918,7 +959,10 @@ fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
             match stream.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => emit(&buf[..n]),
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock || err.kind() == std::io::ErrorKind::TimedOut => {
+                Err(err)
+                    if err.kind() == std::io::ErrorKind::WouldBlock
+                        || err.kind() == std::io::ErrorKind::TimedOut =>
+                {
                     break;
                 }
                 Err(err) => return Err(err.to_string()),
@@ -950,7 +994,10 @@ fn read_some(stream: &mut TcpStream, raw: &mut Vec<u8>) -> Result<bool, String> 
             raw.extend_from_slice(&buf[..n]);
             Ok(true)
         }
-        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock || err.kind() == std::io::ErrorKind::TimedOut => {
+        Err(err)
+            if err.kind() == std::io::ErrorKind::WouldBlock
+                || err.kind() == std::io::ErrorKind::TimedOut =>
+        {
             Ok(false)
         }
         Err(err) => Err(err.to_string()),
@@ -1017,7 +1064,10 @@ mod tests {
         let raw = "data: {\"type\":\"delta\"}\n\ndata: {\"type\":\"done\"}\n\n";
         assert_eq!(
             parser.push(raw.as_bytes()),
-            vec!["{\"type\":\"delta\"}".to_string(), "{\"type\":\"done\"}".to_string()]
+            vec![
+                "{\"type\":\"delta\"}".to_string(),
+                "{\"type\":\"done\"}".to_string()
+            ]
         );
     }
 
@@ -1039,8 +1089,10 @@ mod tests {
         state.streaming = true;
         apply_event(
             &mut state,
-            &serde_json::from_str(r#"{"type":"delta","sessionId":"s","agentId":"agent_1","text":"Hi"}"#)
-                .unwrap(),
+            &serde_json::from_str(
+                r#"{"type":"delta","sessionId":"s","agentId":"agent_1","text":"Hi"}"#,
+            )
+            .unwrap(),
         );
         apply_event(
             &mut state,
@@ -1193,8 +1245,10 @@ mod tests {
         });
         apply_event(
             &mut state,
-            &serde_json::from_str(r#"{"type":"delta","sessionId":"s","agentId":"agent_1","text":"Yo"}"#)
-                .unwrap(),
+            &serde_json::from_str(
+                r#"{"type":"delta","sessionId":"s","agentId":"agent_1","text":"Yo"}"#,
+            )
+            .unwrap(),
         );
         apply_event(
             &mut state,

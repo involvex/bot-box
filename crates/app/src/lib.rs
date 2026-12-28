@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod agents;
+mod avatar;
 mod files;
 mod marketplace;
 mod messages;
@@ -108,6 +109,16 @@ pub struct State {
     pub secret_gemini: TextEdit,
     pub secret_xai: TextEdit,
     pub secret_custom: TextEdit,
+    /// Host clock sampled by `avatar::poll`.
+    pub avatar_now: f64,
+    /// Latest tool name for the selected agent's in-flight turn.
+    pub avatar_tool: Option<String>,
+    /// Agent that last hit a stream error. Cleared on the next send.
+    pub avatar_error_agent: Option<String>,
+    /// One-shot hop / glance / startle, if still inside its deadline.
+    pub avatar_gesture: Option<avatar::GestureStamp>,
+    /// Agent ids that already startled for a pending approval.
+    pub avatar_seen_pending: Vec<String>,
 }
 
 impl Default for State {
@@ -219,6 +230,11 @@ impl Default for State {
             secret_gemini: TextEdit::new(""),
             secret_xai: TextEdit::new(""),
             secret_custom: TextEdit::new(""),
+            avatar_now: 0.0,
+            avatar_tool: None,
+            avatar_error_agent: None,
+            avatar_gesture: None,
+            avatar_seen_pending: Vec::new(),
         }
     }
 }
@@ -321,7 +337,8 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let h = messages::poll(state);
     let i = status::poll(state);
     let j = settings::poll(state);
-    a || b || c || d || e || f || g || h || i || j
+    let k = avatar::poll(state, now, tx);
+    a || b || c || d || e || f || g || h || i || j || k
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -351,6 +368,8 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("toolbar").is_some());
         assert!(rt.find("sidebar").is_some());
+        assert!(rt.find("avatar-side-0").is_some());
+        assert!(rt.find("avatar-hero").is_some());
         assert!(rt.find("stream").is_some());
         assert!(rt.find("runner-badge").is_some());
         assert!(rt.find("providers").is_some());
@@ -380,6 +399,7 @@ mod tests {
         state.queue_open = true;
         state.queue_items.push(QueueItem {
             task_id: "perm_ask".into(),
+            agent_id: "agent_1".into(),
             status: "pending".into(),
             detail: "bash".into(),
         });
@@ -448,6 +468,7 @@ mod tests {
         rt.state.queue_open = true;
         rt.state.queue_items.push(QueueItem {
             task_id: "perm_1".into(),
+            agent_id: "agent_1".into(),
             status: "pending".into(),
             detail: "bash".into(),
         });
@@ -467,6 +488,8 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("sidebar").is_none());
         assert!(rt.find("agent-strip").is_some());
+        assert!(rt.find("avatar-side-0").is_some());
+        assert!(rt.find("avatar-hero").is_some());
         assert!(rt.find("content").is_some());
         assert!(rt.find("toolbar").is_some());
     }
@@ -691,12 +714,7 @@ mod tests {
         let mut state = State::default();
         // Invalid URL so refresh returns before spawning a network thread.
         state.worker_url = "http://example.com".into();
-        let mut rt = Runtime::new(
-            state,
-            view::view,
-            (1100.0, 720.0),
-            Env::new(true, 2.0),
-        );
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
         rt.frame(0.0);
         assert!(rt.find("settings").is_none());
         let (x, y) = rt.find("nav-settings").expect("nav-settings");
@@ -722,6 +740,57 @@ mod tests {
         assert!(rt.find("status-line").is_some());
         assert!(rt.find("worker-badge").is_some());
         assert!(rt.find("nav-settings").is_some());
+        assert!(rt.find("avatar-hero").is_some());
+        assert!(rt.find("avatar-side-0").is_some());
+        assert!(rt.find("avatar-mood").is_some());
+    }
+
+    #[test]
+    fn avatar_mood_follows_sleep_stream_and_approval() {
+        let mut state = State::default();
+        state.worker_url = "http://example.com".into();
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert_eq!(
+            crate::avatar::mood_for(&rt.state, 0),
+            crate::avatar::Mood::Sleep
+        );
+
+        rt.state.worker_online = true;
+        rt.state.runner_status = "connected".into();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            crate::avatar::mood_for(&rt.state, 0),
+            crate::avatar::Mood::Idle
+        );
+
+        rt.state.streaming = true;
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            crate::avatar::mood_for(&rt.state, 0),
+            crate::avatar::Mood::Think
+        );
+
+        rt.state.turn_assistant = "Hello".into();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            crate::avatar::mood_for(&rt.state, 0),
+            crate::avatar::Mood::Speak
+        );
+
+        rt.state.queue_items.push(QueueItem {
+            task_id: "perm_avatar".into(),
+            agent_id: "agent_1".into(),
+            status: "pending".into(),
+            detail: "bash".into(),
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            crate::avatar::mood_for(&rt.state, 0),
+            crate::avatar::Mood::Attention
+        );
+        assert!(rt.find("avatar-hero").is_some());
+        assert!(rt.find("avatar-mood").is_some());
     }
 
     #[test]
@@ -746,7 +815,9 @@ mod tests {
         assert!(rt.find("files-mkdir").is_some());
         assert!(rt.find("files-mkdir-create").is_some());
         assert!(rt.find("content").is_none());
-        assert!(rt.state.files_status.contains("Listing") || rt.state.files_status.contains("error"));
+        assert!(
+            rt.state.files_status.contains("Listing") || rt.state.files_status.contains("error")
+        );
     }
 
     #[test]
