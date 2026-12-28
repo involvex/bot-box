@@ -7,6 +7,8 @@ mod messages;
 mod pairing_browser;
 mod protocol;
 mod queue;
+mod settings;
+mod status;
 mod stream;
 mod teams;
 mod view;
@@ -37,7 +39,7 @@ pub struct ChatTurn {
 pub struct State {
     /// Selected agent in `agents`.
     pub agent_index: usize,
-    /// 0 = chat, 1 = marketplace, 2 = pair, 3 = files, 4 = agent settings.
+    /// 0 = chat, 1 = marketplace, 2 = pair, 3 = files, 4 = agent settings, 5 = keys.
     pub screen: usize,
     pub provider: usize,
     /// Custom OpenAI-compatible base URL (secret name only for the key).
@@ -97,6 +99,15 @@ pub struct State {
     pub messages_to: TextEdit,
     pub messages_body: TextEdit,
     pub messages_status: String,
+    pub worker_online: bool,
+    pub status_line: String,
+    pub settings_status: String,
+    pub secret_status: Vec<settings::SecretStatus>,
+    pub secret_openai: TextEdit,
+    pub secret_kilo: TextEdit,
+    pub secret_gemini: TextEdit,
+    pub secret_xai: TextEdit,
+    pub secret_custom: TextEdit,
 }
 
 impl Default for State {
@@ -199,6 +210,15 @@ impl Default for State {
             messages_to: TextEdit::new("agent_2"),
             messages_body: TextEdit::new(""),
             messages_status: "Open Messages to load agent messages".into(),
+            worker_online: false,
+            status_line: String::new(),
+            settings_status: "Open Settings to check provider keys".into(),
+            secret_status: Vec::new(),
+            secret_openai: TextEdit::new(""),
+            secret_kilo: TextEdit::new(""),
+            secret_gemini: TextEdit::new(""),
+            secret_xai: TextEdit::new(""),
+            secret_custom: TextEdit::new(""),
         }
     }
 }
@@ -280,9 +300,13 @@ fn setup(state: &mut State, waker: rune::Waker) {
     messages::install_waker(waker.clone());
     teams::install_waker(waker.clone());
     files::install_waker(waker.clone());
-    agents::install_waker(waker);
+    agents::install_waker(waker.clone());
+    status::install_waker(waker.clone());
+    settings::install_waker(waker);
     agents::refresh(state);
     queue::refresh(state);
+    status::refresh(state);
+    settings::refresh(state);
     stream::resume_session(state);
 }
 
@@ -295,7 +319,9 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let f = files::poll(state, tx);
     let g = agents::poll(state);
     let h = messages::poll(state);
-    a || b || c || d || e || f || g || h
+    let i = status::poll(state);
+    let j = settings::poll(state);
+    a || b || c || d || e || f || g || h || i || j
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -546,7 +572,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.prompt.text.is_empty());
         assert!(!rt.state.streaming);
-        assert!(rt.state.stream.contains("error prompt"));
+        assert!(rt.state.status_line.contains("Type a message"));
     }
 
     #[test]
@@ -658,6 +684,44 @@ mod tests {
         assert!(rt.find("pair-open").is_some());
         assert!(rt.find("content").is_none());
         assert!(rt.find("market").is_none());
+    }
+
+    #[test]
+    fn settings_nav_opens_secrets_pane() {
+        let mut state = State::default();
+        // Invalid URL so refresh returns before spawning a network thread.
+        state.worker_url = "http://example.com".into();
+        let mut rt = Runtime::new(
+            state,
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("settings").is_none());
+        let (x, y) = rt.find("nav-settings").expect("nav-settings");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.screen, 5);
+        assert!(rt.find("settings").is_some());
+        assert!(rt.find("settings-secret-KILO_API_KEY").is_some());
+        assert!(rt.find("settings-save-KILO_API_KEY").is_some());
+        assert!(rt.find("content").is_none());
+    }
+
+    #[test]
+    fn chat_shows_status_line_and_worker_badge() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("status-line").is_some());
+        assert!(rt.find("worker-badge").is_some());
+        assert!(rt.find("nav-settings").is_some());
     }
 
     #[test]

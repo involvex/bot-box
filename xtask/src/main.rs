@@ -305,6 +305,8 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
     println!("Install and launch (run these yourself):");
     println!("  # First install after a prior throwaway cert:");
     println!("  adb uninstall {APP_PACKAGE}");
+    println!("  adb reverse tcp:8787 tcp:8787");
+    println!("  adb reverse tcp:8788 tcp:8788");
     println!("  adb install -r \"{}\"", apk.display());
     println!("  adb shell am start -n {APP_PACKAGE}/dev.rune.RuneActivity");
     println!("  adb logcat -s Rune");

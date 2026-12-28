@@ -121,6 +121,24 @@ async function main() {
 
   log(`worker ${WORKER_URL}; team ${TEAM_ID}; timeout ${TIMEOUT_MS}ms`);
 
+  const migrate = Bun.spawnSync({
+    cmd: [
+      "node",
+      join(ROOT, "packages", "worker", "node_modules", "cf", "bin", "cf"),
+      "d1",
+      "migrations",
+      "apply",
+      "46e826a6-4d08-473f-998a-20ea48671c2c",
+      "--local",
+      "--dir",
+      "migrations",
+    ],
+    cwd: join(ROOT, "packages", "worker"),
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (migrate.exitCode !== 0) fail("local D1 migrations failed");
+
   spawnLogged(
     "worker",
     [

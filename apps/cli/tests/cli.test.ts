@@ -221,4 +221,19 @@ describe("runCli", () => {
     expect(code).toBe(0);
     expect(out.join("")).toContain("hi");
   });
+
+  test("connection failure names the worker URL", async () => {
+    const err: string[] = [];
+    const code = await runCli(["health"], {
+      env: { BOTBOX_WORKER_URL: "http://127.0.0.1:8787" },
+      fetch: async () => {
+        throw new Error("Unable to connect. Is the computer able to access the url?");
+      },
+      stdout: () => {},
+      stderr: (line) => err.push(line),
+    });
+    expect(code).toBe(1);
+    expect(err[0]).toContain("Worker unreachable at http://127.0.0.1:8787");
+    expect(err[0]).toContain("bun run --filter @botbox/worker dev");
+  });
 });

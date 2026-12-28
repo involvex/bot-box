@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "cd ../.. && rune dev --manifest-path ./crates/desktop/Cargo.toml",
-    "check": "cd ../.. && rune check",
+    "check": "cd ../.. && rune check --manifest-path ./crates/desktop/Cargo.toml",
     "build": "cd ../.. && cargo build -p desktop --release"
   }
 }

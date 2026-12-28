@@ -1,5 +1,28 @@
 # Share draft
 
+## Stabilize local stack + Settings
+
+### Audience
+
+Someone running Bot-Box locally (worker + pairing UI + Rune shell) who hit CORS, empty D1, Kilo looking for `OPENAI_API_KEY`, or opaque connection errors.
+
+### Announcement
+
+Bot-Box local pairing from `:8788` now talks to the worker with CORS, and `bun run --filter @botbox/worker dev` migrates local D1 first. Kilo chat looks up `KILO_API_KEY`. The Settings pane saves allowlisted provider keys on the worker and only shows set/missing — never the value. The shell is chat-first: compact nav, a scrollable transcript, and a status line for worker/runner/key state.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
+
 ## Binary file pull + save
 
 ### Audience

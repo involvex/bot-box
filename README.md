@@ -9,8 +9,8 @@ See [Plan.md](Plan.md) and [Roadmap.md](Roadmap.md).
 ```sh
 bun install
 rune check --pins-only
-rune check
-rune dev
+rune check --manifest-path crates/desktop/Cargo.toml
+rune dev --manifest-path crates/desktop/Cargo.toml
 
 # TypeScript packages
 bun run --filter @botbox/protocol test

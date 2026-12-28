@@ -4,10 +4,7 @@ Scope: keep every item shippable with the current hybrid cut (Cloudflare Worker 
 
 ## Now
 
-The files cut landed. Promote from Later when the next ship starts.
-
-- [x] **Binary file pull + save** — extend workspace `file_read` with a `base64` mode and let the Rune Files tab save bytes to the device; keep the current 64 KiB UTF-8 preview as default. Done when a pulled PNG opens on the phone.
-- [x] **File actions** — Delete and New folder in the Files tab, plus `botbox files rm/mkdir`, reusing `assertWorkspaceRelative`. Done when a created folder survives a refresh and a deleted file disappears from `file_list`.
+The stabilize cut landed. Promote from Later when the next ship starts.
 
 ## Later
 
@@ -56,6 +53,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 - [ ] Share marketplace skills: free announcement draft in SHARE.md
 - [ ] Share marketplace review-queue: free announcement draft in SHARE.md
 - [ ] Share per-turn model override: free announcement draft in SHARE.md
+- [ ] Share stabilize local stack + Settings: free announcement draft in SHARE.md
 
 ## Blocked
 
@@ -64,6 +62,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Stabilize local stack, Settings keys, and chat-first shell: pairing CORS, D1 migrate-on-dev/smoke, Kilo builtin fallback (`KILO_API_KEY`), friendly unreachable errors, Settings overlay (set/missing only), compact nav, scrollable transcript, Pair embed fit
 - [x] Binary file pull + save: workspace `file_read` keeps the 64 KiB UTF-8 preview by default; `encoding=base64` returns bytes up to 512 KiB; Files tab Save writes to the device and tries `file://` open
 - [x] File actions: runner `file_mkdir` / `file_delete`, `POST /v1/workspace/mkdir`, `DELETE /v1/workspace/files`, Files tab New folder / Delete, `botbox files mkdir|rm`; created folders survive refresh and deleted files leave `file_list`
 - [x] Team token hygiene: non-`global` join requires a non-empty exact token; rotate/delete close the runner socket; `DELETE /v1/teams/:id` (not `global`); pairing UI delete + Rune `Refresh teams`

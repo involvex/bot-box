@@ -113,7 +113,8 @@ pub fn poll(state: &mut State) -> bool {
                 state.stream.push_str(&format!("\nqueue {task_id} → {status}\n"));
             }
             QueueNote::Failed(message) => {
-                state.stream.push_str(&format!("\nerror queue: {message}\n"));
+                state.status_line =
+                    crate::stream::friendly_worker_error(&state.worker_url, &message);
             }
         }
     }
@@ -169,7 +170,7 @@ fn resolve(state: &mut State, task_id: String, action: &'static str) {
     let endpoint = match parse_worker_url(&state.worker_url) {
         Ok(endpoint) => endpoint,
         Err(message) => {
-            state.stream.push_str(&format!("\nerror queue: {message}\n"));
+            state.status_line = format!("error queue: {message}");
             return;
         }
     };
