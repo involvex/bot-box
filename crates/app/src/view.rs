@@ -1,6 +1,6 @@
 //! Hot-patchable Bot-Box shell. Prefer editing function bodies under `rune dev`.
 
-use rune::{Cx, El, ScrollSpec, Spring, TextStyle, col, el, row, spacer, text};
+use rune::{col, el, row, spacer, text, Cx, El, ScrollSpec, Spring, TextStyle};
 use rune_kit::{Button, Kit, TextInput};
 
 use crate::State;
@@ -25,7 +25,18 @@ fn titlebar_h() -> f32 {
     }
 }
 
-fn agent_nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
+fn agent_avatar(k: &Kit, s: &State, index: usize, size: f32, key: &str) -> El {
+    let agent_id = s
+        .agents
+        .get(index)
+        .map(|agent| agent.id.as_str())
+        .unwrap_or("agent");
+    let mood = crate::avatar::mood_for(s, index);
+    let gesture = crate::avatar::active_gesture(s, agent_id);
+    crate::avatar::avatar_el(k, agent_id, mood, gesture, s.avatar_now, size, key)
+}
+
+fn agent_nav_item(k: &Kit, s: &State, label: &str, key: &str, selected: bool, index: usize) -> El {
     let bg = if selected {
         k.c.layer_01
     } else {
@@ -41,19 +52,16 @@ fn agent_nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize)
         .radius(RADIUS)
         .fill(bg)
         .motion(SPRING)
-        .on_press(move |s: &mut State| {
-            crate::stream::select_agent(s, index);
+        .on_press(move |st: &mut State| {
+            crate::stream::select_agent(st, index);
         })
-        .child(
-            el()
-                .size(8.0, 8.0)
-                .radius(4.0)
-                .fill(if selected {
-                    k.c.bg_accent
-                } else {
-                    k.c.border_base
-                }),
-        )
+        .child(agent_avatar(
+            k,
+            s,
+            index,
+            22.0,
+            &format!("avatar-side-{index}"),
+        ))
         .child(
             text(label)
                 .font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI })
@@ -98,16 +106,11 @@ fn screen_nav_item(k: &Kit, label: &str, key: &str, selected: bool, screen: usiz
                 crate::settings::refresh(s);
             }
         })
-        .child(
-            el()
-                .size(8.0, 8.0)
-                .radius(4.0)
-                .fill(if selected {
-                    k.c.bg_accent
-                } else {
-                    k.c.border_base
-                }),
-        )
+        .child(el().size(8.0, 8.0).radius(4.0).fill(if selected {
+            k.c.bg_accent
+        } else {
+            k.c.border_base
+        }))
         .child(
             text(label)
                 .font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI })
@@ -159,7 +162,11 @@ fn market_listing_card(
                 .child(spacer())
                 .child(text(kind).font(FONT_UI).color(k.c.text_muted)),
         )
-        .child(text(listing.summary.clone()).font(FONT_UI).color(k.c.text_muted))
+        .child(
+            text(listing.summary.clone())
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
         .child(
             row()
                 .w_full()
@@ -185,7 +192,11 @@ fn compact_screen_chip(k: &Kit, label: &str, key: &str, selected: bool, screen: 
         .px(10.0)
         .center_y()
         .radius(RADIUS)
-        .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+        .fill(if selected {
+            k.c.bg_accent
+        } else {
+            k.c.layer_01
+        })
         .border(1.0, k.c.border_muted)
         .motion(SPRING)
         .on_press(move |st: &mut State| {
@@ -205,15 +216,11 @@ fn compact_screen_chip(k: &Kit, label: &str, key: &str, selected: bool, screen: 
                 crate::settings::refresh(st);
             }
         })
-        .child(
-            text(label)
-                .font(FONT_UI)
-                .color(if selected {
-                    k.c.text_inverse
-                } else {
-                    k.c.text_base
-                }),
-        )
+        .child(text(label).font(FONT_UI).color(if selected {
+            k.c.text_inverse
+        } else {
+            k.c.text_base
+        }))
 }
 
 fn secret_field(k: &Kit, s: &State, name: &'static str) -> El {
@@ -238,7 +245,11 @@ fn secret_field(k: &Kit, s: &State, name: &'static str) -> El {
                 .child(
                     text(if set { "set" } else { "missing" })
                         .font(FONT_UI)
-                        .color(if set { k.c.success.icon } else { k.c.text_muted })
+                        .color(if set {
+                            k.c.success.icon
+                        } else {
+                            k.c.text_muted
+                        })
                         .key(format!("settings-status-{name}")),
                 ),
         )
@@ -272,19 +283,19 @@ fn provider_chip(k: &Kit, label: &str, key: &str, selected: bool, index: usize) 
         .px(10.0)
         .center_y()
         .radius(RADIUS)
-        .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+        .fill(if selected {
+            k.c.bg_accent
+        } else {
+            k.c.layer_01
+        })
         .border(1.0, k.c.border_muted)
         .motion(SPRING)
         .on_press(move |s: &mut State| s.provider = index)
-        .child(
-            text(label)
-                .font(FONT_UI)
-                .color(if selected {
-                    k.c.text_inverse
-                } else {
-                    k.c.text_base
-                }),
-        )
+        .child(text(label).font(FONT_UI).color(if selected {
+            k.c.text_inverse
+        } else {
+            k.c.text_base
+        }))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -343,7 +354,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
 
     let worker_label = if s.worker_online {
-        if compact { "Worker" } else { "Worker · online" }
+        if compact {
+            "Worker"
+        } else {
+            "Worker · online"
+        }
     } else if compact {
         "Worker off"
     } else {
@@ -358,16 +373,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .radius(RADIUS)
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
-        .child(
-            el()
-                .size(8.0, 8.0)
-                .radius(4.0)
-                .fill(if s.worker_online {
-                    k.c.success.icon
-                } else {
-                    k.c.border_base
-                }),
-        )
+        .child(el().size(8.0, 8.0).radius(4.0).fill(if s.worker_online {
+            k.c.success.icon
+        } else {
+            k.c.border_base
+        }))
         .child(text(worker_label).font(FONT_UI).color(k.c.text_muted));
 
     let runner_badge = row()
@@ -380,8 +390,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
         .child(
-            el()
-                .size(8.0, 8.0)
+            el().size(8.0, 8.0)
                 .radius(4.0)
                 .fill(if s.runner_status == "connected" {
                     k.c.success.icon
@@ -402,18 +411,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .px(10.0)
                 .center_y()
                 .radius(RADIUS)
-                .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+                .fill(if selected {
+                    k.c.bg_accent
+                } else {
+                    k.c.layer_01
+                })
                 .border(1.0, k.c.border_muted)
                 .on_press(move |st: &mut State| crate::queue::select_team(st, team_id.clone()))
-                .child(
-                    text(team.label.clone())
-                        .font(FONT_UI)
-                        .color(if selected {
-                            k.c.text_inverse
-                        } else {
-                            k.c.text_base
-                        }),
-                ),
+                .child(text(team.label.clone()).font(FONT_UI).color(if selected {
+                    k.c.text_inverse
+                } else {
+                    k.c.text_base
+                })),
         );
     }
     team_strip = team_strip.child(
@@ -424,7 +433,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     );
 
     let queue_toggle = Button::new(if compact {
-        if s.queue_open { "Hide" } else { "Queue" }
+        if s.queue_open {
+            "Hide"
+        } else {
+            "Queue"
+        }
     } else if s.queue_open {
         "Hide queue"
     } else {
@@ -440,7 +453,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     .key("queue-toggle");
 
     let messages_toggle = Button::new(if compact {
-        if s.messages_open { "Hide" } else { "Msgs" }
+        if s.messages_open {
+            "Hide"
+        } else {
+            "Msgs"
+        }
     } else if s.messages_open {
         "Hide messages"
     } else {
@@ -490,9 +507,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .h(28.0)
                     .gap(8.0)
                     .center_y()
-                    .children((!caption).then(|| {
-                        text(crate::TITLE).font(FONT_MD).color(k.c.text_base)
-                    }))
+                    .children(
+                        (!caption).then(|| text(crate::TITLE).font(FONT_MD).color(k.c.text_base)),
+                    )
                     .child(spacer())
                     .child(worker_badge)
                     .child(runner_badge)
@@ -517,9 +534,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .gap(8.0)
             .center_y()
             .fill(k.c.bg_deep)
-            .children((!caption).then(|| {
-                text(crate::TITLE).font(FONT_MD).color(k.c.text_base)
-            }))
+            .children((!caption).then(|| text(crate::TITLE).font(FONT_MD).color(k.c.text_base)))
             .child(spacer())
             .child(team_strip)
             .child(worker_badge)
@@ -544,6 +559,29 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         format!("Agent · {agent_label} · Provider · {provider_name} · {model_label}")
     };
+    let selected_mood = crate::avatar::mood_for(s, s.agent_index);
+    let mood_copy = selected_mood.label(s.avatar_tool.as_deref());
+    let header_row = row()
+        .key("chat-hero")
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .child(agent_avatar(&k, s, s.agent_index, 56.0, "avatar-hero"))
+        .child(
+            col()
+                .gap(2.0)
+                .child(
+                    text(chat_header)
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
+                .child(
+                    text(mood_copy)
+                        .key("avatar-mood")
+                        .font(FONT_UI)
+                        .color(k.c.text_muted),
+                ),
+        );
     let missing_key = crate::settings::provider_secret_name(s).and_then(|name| {
         if s.secret_status.is_empty() {
             None
@@ -605,7 +643,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(provider_chip(&k, "OpenCode", "prov-4", s.provider == 4, 4))
         .child(provider_chip(&k, "ACP", "prov-5", s.provider == 5, 5))
         .child(provider_chip(&k, "Custom", "prov-6", s.provider == 6, 6))
-        .child(el().w(if compact { 120.0 } else { 180.0 }).child(model_field));
+        .child(
+            el().w(if compact { 120.0 } else { 180.0 })
+                .child(model_field),
+        );
 
     let custom_fields = (s.provider == 6).then(|| {
         col()
@@ -652,11 +693,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .padding(if compact { 12.0 } else { 16.0 })
         .gap(10.0)
         .fill(k.c.layer_01)
-        .child(
-            text(chat_header)
-                .font(FONT_UI_SEMIBOLD)
-                .color(k.c.text_base),
-        )
+        .child(header_row)
         .child(providers_row)
         .children(custom_fields)
         .child(
@@ -673,16 +710,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .scroll(ScrollSpec::stick_bottom())
                 .child(text(stream_body).font(FONT_MONO).color(k.c.text_base)),
         )
-        .child(
-            text(status_copy)
-                .key("status-line")
-                .font(FONT_UI)
-                .color(if s.status_line.is_empty() {
-                    k.c.text_muted
-                } else {
-                    k.c.text_base
-                }),
-        )
+        .child(text(status_copy).key("status-line").font(FONT_UI).color(
+            if s.status_line.is_empty() {
+                k.c.text_muted
+            } else {
+                k.c.text_base
+            },
+        ))
         .child(
             TextInput::new(&s.prompt)
                 .placeholder(if compact { "Message" } else { "Prompt" })
@@ -715,7 +749,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .get(s.agent_index)
             .map(|agent| agent.label.as_str())
             .unwrap_or("agent");
-        let mut cards = col().key("market-cards").w_full().gap(8.0).grow(1.0).min_h(0.0);
+        let mut cards = col()
+            .key("market-cards")
+            .w_full()
+            .gap(8.0)
+            .grow(1.0)
+            .min_h(0.0);
         for (index, listing) in s.market_listings.iter().enumerate() {
             cards = cards.child(market_listing_card(&k, listing, index, agent_label));
         }
@@ -737,18 +776,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .px(10.0)
                 .center_y()
                 .radius(RADIUS)
-                .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+                .fill(if selected {
+                    k.c.bg_accent
+                } else {
+                    k.c.layer_01
+                })
                 .border(1.0, k.c.border_muted)
                 .on_press(move |st: &mut State| st.market_submit_category = index)
-                .child(
-                    text(*label)
-                        .font(FONT_UI)
-                        .color(if selected {
-                            k.c.text_inverse
-                        } else {
-                            k.c.text_base
-                        }),
-                ),
+                .child(text(*label).font(FONT_UI).color(if selected {
+                    k.c.text_inverse
+                } else {
+                    k.c.text_base
+                })),
         );
     }
 
@@ -760,7 +799,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_base)
         .border(1.0, k.c.border_muted)
-        .child(text("Submit for review").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+        .child(
+            text("Submit for review")
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        )
         .child(
             TextInput::new(&s.operator_token)
                 .placeholder("BOTBOX_OPERATOR_TOKEN")
@@ -824,18 +867,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .radius(RADIUS)
             .fill(k.c.bg_base)
             .border(1.0, k.c.border_muted)
-            .child(text("Review queue").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+            .child(
+                text("Review queue")
+                    .font(FONT_UI_SEMIBOLD)
+                    .color(k.c.text_base),
+            )
             .child(
                 text("No pending submissions.")
                     .font(FONT_UI)
                     .color(k.c.text_muted),
             )
     } else {
-        let mut cards = col()
-            .key("market-review")
-            .w_full()
-            .gap(8.0)
-            .child(text("Review queue").font(FONT_UI_SEMIBOLD).color(k.c.text_base));
+        let mut cards = col().key("market-review").w_full().gap(8.0).child(
+            text("Review queue")
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        );
         for (index, submission) in pending.iter().enumerate() {
             let approve_id = submission.id.clone();
             let reject_id = submission.id.clone();
@@ -889,7 +936,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                             .child(
                                 Button::new("Reject")
                                     .on_press(move |st: &mut State| {
-                                        crate::marketplace::reject_submission(st, reject_id.clone());
+                                        crate::marketplace::reject_submission(
+                                            st,
+                                            reject_id.clone(),
+                                        );
                                     })
                                     .build(&k)
                                     .key(format!("market-reject-{index}")),
@@ -922,7 +972,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .px(10.0)
                 .center_y()
                 .radius(RADIUS)
-                .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+                .fill(if selected {
+                    k.c.bg_accent
+                } else {
+                    k.c.layer_01
+                })
                 .border(1.0, k.c.border_muted)
                 .on_press(move |st: &mut State| st.agent_edit_profile_id = profile_id.clone())
                 .child(
@@ -1103,12 +1157,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .radius(RADIUS)
                     .fill(k.c.layer_01)
                     .border(1.0, k.c.border_muted)
-                    .child(
-                        text(label)
-                            .font(FONT_UI)
-                            .color(k.c.text_base)
-                            .grow(1.0),
-                    )
+                    .child(text(label).font(FONT_UI).color(k.c.text_base).grow(1.0))
                     .child(
                         Button::new(action)
                             .on_press(move |st: &mut State| {
@@ -1148,14 +1197,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             s.files_preview_name.clone()
         };
         let preview_body = if s.files_preview.is_empty() {
-            "Pull a file to preview UTF-8 text (up to 64 KiB). Save writes bytes to the device.".into()
+            "Pull a file to preview UTF-8 text (up to 64 KiB). Save writes bytes to the device."
+                .into()
         } else {
             s.files_preview.clone()
         };
         let preview = col()
             .w_full()
             .gap(4.0)
-            .child(text(preview_title).font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+            .child(
+                text(preview_title)
+                    .font(FONT_UI_SEMIBOLD)
+                    .color(k.c.text_base),
+            )
             .child(text(preview_body).font(FONT_UI).color(k.c.text_muted));
         col()
             .key("files")
@@ -1334,18 +1388,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
 
     let queue_open = if s.queue_open {
-        let pending = s
-            .queue_items
-            .iter()
-            .find(|item| item.is_pending())
-            .cloned();
+        let pending = s.queue_items.iter().find(|item| item.is_pending()).cloned();
         let mut drawer = col()
             .key("queue-drawer")
             .padding(12.0)
             .gap(8.0)
             .fill(k.c.bg_base)
             .border(1.0, k.c.border_muted)
-            .child(text("Task queue").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+            .child(
+                text("Task queue")
+                    .font(FONT_UI_SEMIBOLD)
+                    .color(k.c.text_base),
+            )
             .child(
                 text(if s.queue_items.is_empty() {
                     "No tasks".into()
@@ -1404,7 +1458,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .gap(8.0)
             .fill(k.c.bg_base)
             .border(1.0, k.c.border_muted)
-            .child(text("Agent messages").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+            .child(
+                text("Agent messages")
+                    .font(FONT_UI_SEMIBOLD)
+                    .color(k.c.text_base),
+            )
             .child(text(list_body).font(FONT_UI).color(k.c.text_muted))
             .child(
                 TextInput::new(&s.messages_from)
@@ -1490,24 +1548,32 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 row()
                     .key(format!("nav-agent-{index}"))
                     .h(28.0)
-                    .px(10.0)
+                    .px(8.0)
+                    .gap(6.0)
                     .center_y()
                     .radius(RADIUS)
-                    .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+                    .fill(if selected {
+                        k.c.bg_accent
+                    } else {
+                        k.c.layer_01
+                    })
                     .border(1.0, k.c.border_muted)
                     .motion(SPRING)
                     .on_press(move |st: &mut State| {
                         crate::stream::select_agent(st, index);
                     })
-                    .child(
-                        text(label)
-                            .font(FONT_UI)
-                            .color(if selected {
-                                k.c.text_inverse
-                            } else {
-                                k.c.text_base
-                            }),
-                    ),
+                    .child(agent_avatar(
+                        &k,
+                        s,
+                        index,
+                        18.0,
+                        &format!("avatar-side-{index}"),
+                    ))
+                    .child(text(label).font(FONT_UI).color(if selected {
+                        k.c.text_inverse
+                    } else {
+                        k.c.text_base
+                    })),
             );
         }
         let screen_nav = row()
@@ -1518,11 +1584,41 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .gap(8.0)
             .flex_wrap()
             .fill(k.c.bg_base)
-            .child(compact_screen_chip(&k, "Chat", "nav-chat", s.screen == 0, 0))
-            .child(compact_screen_chip(&k, "Files", "nav-files", s.screen == 3, 3))
-            .child(compact_screen_chip(&k, "Market", "nav-market", s.screen == 1, 1))
-            .child(compact_screen_chip(&k, "Pair", "nav-pair", s.screen == 2, 2))
-            .child(compact_screen_chip(&k, "Agent", "nav-agent", s.screen == 4, 4))
+            .child(compact_screen_chip(
+                &k,
+                "Chat",
+                "nav-chat",
+                s.screen == 0,
+                0,
+            ))
+            .child(compact_screen_chip(
+                &k,
+                "Files",
+                "nav-files",
+                s.screen == 3,
+                3,
+            ))
+            .child(compact_screen_chip(
+                &k,
+                "Market",
+                "nav-market",
+                s.screen == 1,
+                1,
+            ))
+            .child(compact_screen_chip(
+                &k,
+                "Pair",
+                "nav-pair",
+                s.screen == 2,
+                2,
+            ))
+            .child(compact_screen_chip(
+                &k,
+                "Agent",
+                "nav-agent",
+                s.screen == 4,
+                4,
+            ))
             .child(compact_screen_chip(
                 &k,
                 "Settings",
@@ -1554,6 +1650,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         for (index, agent) in s.agents.iter().enumerate() {
             sidebar = sidebar.child(agent_nav_item(
                 &k,
+                s,
                 &agent.label,
                 &format!("nav-agent-{index}"),
                 s.screen == 0 && s.agent_index == index,
@@ -1564,11 +1661,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(spacer().h(8.0))
             .child(text("Views").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
             .child(screen_nav_item(&k, "Chat", "nav-chat", s.screen == 0, 0))
-            .child(screen_nav_item(&k, "Market", "nav-market", s.screen == 1, 1))
+            .child(screen_nav_item(
+                &k,
+                "Market",
+                "nav-market",
+                s.screen == 1,
+                1,
+            ))
             .child(screen_nav_item(&k, "Pair", "nav-pair", s.screen == 2, 2))
             .child(screen_nav_item(&k, "Files", "nav-files", s.screen == 3, 3))
             .child(screen_nav_item(&k, "Agent", "nav-agent", s.screen == 4, 4))
-            .child(screen_nav_item(&k, "Settings", "nav-settings", s.screen == 5, 5));
+            .child(screen_nav_item(
+                &k,
+                "Settings",
+                "nav-settings",
+                s.screen == 5,
+                5,
+            ));
         row()
             .key("body")
             .w_full()

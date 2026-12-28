@@ -17,6 +17,7 @@ use crate::State;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueueItem {
     pub task_id: String,
+    pub agent_id: String,
     pub status: String,
     pub detail: String,
 }
@@ -35,6 +36,8 @@ impl QueueItem {
 struct QueueTaskDto {
     #[serde(rename = "taskId")]
     task_id: String,
+    #[serde(rename = "agentId", default)]
+    agent_id: String,
     #[serde(default)]
     status: String,
     #[serde(default)]
@@ -110,7 +113,9 @@ pub fn poll(state: &mut State) -> bool {
                 {
                     item.status = status.clone();
                 }
-                state.stream.push_str(&format!("\nqueue {task_id} → {status}\n"));
+                state
+                    .stream
+                    .push_str(&format!("\nqueue {task_id} → {status}\n"));
             }
             QueueNote::Failed(message) => {
                 state.status_line =
@@ -132,10 +137,7 @@ pub fn refresh(state: &mut State) {
     let team_id = state.team_id.clone();
     set_busy(true);
     std::thread::spawn(move || {
-        let path = format!(
-            "/v1/queues?status=pending&teamId={}",
-            url_encode(&team_id)
-        );
+        let path = format!("/v1/queues?status=pending&teamId={}", url_encode(&team_id));
         match http_json(&endpoint, "GET", &path, None) {
             Ok(raw) => match parse_queue_list(&raw) {
                 Ok(items) => note(QueueNote::Listed(items)),
@@ -175,10 +177,7 @@ fn resolve(state: &mut State, task_id: String, action: &'static str) {
         }
     };
     set_busy(true);
-    let path = format!(
-        "/v1/queues/{}/{action}",
-        encode_path_segment(&task_id)
-    );
+    let path = format!("/v1/queues/{}/{action}", encode_path_segment(&task_id));
     let expected = if action == "approve" {
         "approved"
     } else {
@@ -186,15 +185,15 @@ fn resolve(state: &mut State, task_id: String, action: &'static str) {
     }
     .to_string();
     let body = format!(r#"{{"teamId":"{}"}}"#, state.team_id);
-    std::thread::spawn(move || {
-        match http_json(&endpoint, "POST", &path, Some(body.as_bytes())) {
+    std::thread::spawn(
+        move || match http_json(&endpoint, "POST", &path, Some(body.as_bytes())) {
             Ok(_) => note(QueueNote::Settled {
                 task_id,
                 status: expected,
             }),
             Err(err) => note(QueueNote::Failed(err)),
-        }
-    });
+        },
+    );
 }
 
 fn parse_queue_list(raw: &str) -> Result<Vec<QueueItem>, String> {
@@ -204,6 +203,7 @@ fn parse_queue_list(raw: &str) -> Result<Vec<QueueItem>, String> {
         .into_iter()
         .map(|dto| QueueItem {
             task_id: dto.task_id,
+            agent_id: dto.agent_id,
             status: dto.status,
             detail: dto.detail,
         })
@@ -340,6 +340,7 @@ mod tests {
         .expect("parse");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].task_id, "perm_ask");
+        assert_eq!(items[0].agent_id, "agent_1");
         assert!(items[0].is_pending());
         assert_eq!(items[0].detail, "bash");
     }
@@ -350,6 +351,7 @@ mod tests {
         assert!(!state.queue_open);
         note(QueueNote::Listed(vec![QueueItem {
             task_id: "perm_ask".into(),
+            agent_id: "agent_1".into(),
             status: "pending".into(),
             detail: "bash".into(),
         }]));
