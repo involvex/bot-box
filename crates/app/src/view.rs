@@ -1,6 +1,6 @@
 //! Hot-patchable Bot-Box shell. Prefer editing function bodies under `rune dev`.
 
-use rune::{Cx, El, Spring, TextStyle, col, el, row, spacer, text};
+use rune::{Cx, El, ScrollSpec, Spring, TextStyle, col, el, row, spacer, text};
 use rune_kit::{Button, Kit, TextInput};
 
 use crate::State;
@@ -94,6 +94,9 @@ fn screen_nav_item(k: &Kit, label: &str, key: &str, selected: bool, screen: usiz
                 crate::agents::sync_form(s);
                 crate::agents::refresh(s);
             }
+            if screen == 5 {
+                crate::settings::refresh(s);
+            }
         })
         .child(
             el()
@@ -175,6 +178,93 @@ fn market_listing_card(
         )
 }
 
+fn compact_screen_chip(k: &Kit, label: &str, key: &str, selected: bool, screen: usize) -> El {
+    row()
+        .key(key)
+        .h(28.0)
+        .px(10.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(if selected { k.c.bg_accent } else { k.c.layer_01 })
+        .border(1.0, k.c.border_muted)
+        .motion(SPRING)
+        .on_press(move |st: &mut State| {
+            st.screen = screen;
+            crate::queue::refresh(st);
+            if screen == 1 {
+                crate::marketplace::refresh(st);
+            }
+            if screen == 3 {
+                crate::files::refresh(st);
+            }
+            if screen == 4 {
+                crate::agents::sync_form(st);
+                crate::agents::refresh(st);
+            }
+            if screen == 5 {
+                crate::settings::refresh(st);
+            }
+        })
+        .child(
+            text(label)
+                .font(FONT_UI)
+                .color(if selected {
+                    k.c.text_inverse
+                } else {
+                    k.c.text_base
+                }),
+        )
+}
+
+fn secret_field(k: &Kit, s: &State, name: &'static str) -> El {
+    let set = crate::settings::secret_is_set(s, name);
+    let edit = crate::settings::secret_edit_ref(s, name);
+    let save_name = name;
+    col()
+        .key(format!("settings-row-{name}"))
+        .w_full()
+        .gap(6.0)
+        .padding(10.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_base)
+        .border(1.0, k.c.border_muted)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(text(name).font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(spacer())
+                .child(
+                    text(if set { "set" } else { "missing" })
+                        .font(FONT_UI)
+                        .color(if set { k.c.success.icon } else { k.c.text_muted })
+                        .key(format!("settings-status-{name}")),
+                ),
+        )
+        .child(
+            TextInput::new(edit)
+                .placeholder(if set {
+                    "Leave blank to keep the current key"
+                } else {
+                    "Paste the key — it is never shown again"
+                })
+                .label(name)
+                .secure()
+                .width(None)
+                .height(36.0)
+                .on_edit(move |st: &mut State| crate::settings::secret_edit(st, name))
+                .build(k)
+                .key(format!("settings-secret-{name}")),
+        )
+        .child(
+            Button::new("Save")
+                .on_press(move |st: &mut State| crate::settings::save(st, save_name))
+                .build(k)
+                .key(format!("settings-save-{name}")),
+        )
+}
+
 fn provider_chip(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
     row()
         .key(key)
@@ -251,6 +341,34 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             _ => "Runner · offline",
         }
     };
+
+    let worker_label = if s.worker_online {
+        if compact { "Worker" } else { "Worker · online" }
+    } else if compact {
+        "Worker off"
+    } else {
+        "Worker · offline"
+    };
+    let worker_badge = row()
+        .key("worker-badge")
+        .h(28.0)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(
+            el()
+                .size(8.0, 8.0)
+                .radius(4.0)
+                .fill(if s.worker_online {
+                    k.c.success.icon
+                } else {
+                    k.c.border_base
+                }),
+        )
+        .child(text(worker_label).font(FONT_UI).color(k.c.text_muted));
 
     let runner_badge = row()
         .key("runner-badge")
@@ -376,7 +494,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         text(crate::TITLE).font(FONT_MD).color(k.c.text_base)
                     }))
                     .child(spacer())
-                    .child(runner_badge),
+                    .child(worker_badge)
+                    .child(runner_badge)
+                    .child(send),
             )
             .child(team_strip)
             .child(
@@ -386,8 +506,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .child(new_chat)
                     .child(queue_toggle)
                     .child(messages_toggle)
-                    .child(spacer())
-                    .child(send),
+                    .child(spacer()),
             )
     } else {
         row()
@@ -403,6 +522,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }))
             .child(spacer())
             .child(team_strip)
+            .child(worker_badge)
             .child(runner_badge)
             .child(new_chat)
             .child(queue_toggle)
@@ -424,24 +544,36 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         format!("Agent · {agent_label} · Provider · {provider_name} · {model_label}")
     };
+    let missing_key = crate::settings::provider_secret_name(s).and_then(|name| {
+        if s.secret_status.is_empty() {
+            None
+        } else if crate::settings::secret_is_set(s, name) {
+            None
+        } else {
+            Some(format!("{name} is missing — open Settings"))
+        }
+    });
+    let status_copy = if !s.status_line.is_empty() {
+        s.status_line.clone()
+    } else if let Some(message) = missing_key {
+        message
+    } else if s.worker_online {
+        format!(
+            "Worker online · Runner {} · {provider_name}",
+            if s.runner_status == "connected" {
+                "connected"
+            } else {
+                "offline"
+            }
+        )
+    } else {
+        format!("Worker offline at {}", s.worker_url)
+    };
     let stream_body = if s.stream.is_empty() {
         "Stream idle — send a prompt once the worker is up.".to_string()
     } else {
         s.stream.clone()
     };
-
-    let providers_row = row()
-        .key("providers")
-        .w_full()
-        .gap(8.0)
-        .flex_wrap()
-        .child(provider_chip(&k, "OpenAI", "prov-0", s.provider == 0, 0))
-        .child(provider_chip(&k, "Kilo", "prov-1", s.provider == 1, 1))
-        .child(provider_chip(&k, "Gemini", "prov-2", s.provider == 2, 2))
-        .child(provider_chip(&k, "xAI", "prov-3", s.provider == 3, 3))
-        .child(provider_chip(&k, "OpenCode", "prov-4", s.provider == 4, 4))
-        .child(provider_chip(&k, "ACP", "prov-5", s.provider == 5, 5))
-        .child(provider_chip(&k, "Custom", "prov-6", s.provider == 6, 6));
 
     let model_placeholder = {
         let default_model = State::provider_default_model(s.provider);
@@ -459,6 +591,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_edit(|s: &mut State| &mut s.turn_model)
         .build(&k)
         .key("turn-model");
+
+    let providers_row = row()
+        .key("providers")
+        .w_full()
+        .gap(8.0)
+        .flex_wrap()
+        .center_y()
+        .child(provider_chip(&k, "OpenAI", "prov-0", s.provider == 0, 0))
+        .child(provider_chip(&k, "Kilo", "prov-1", s.provider == 1, 1))
+        .child(provider_chip(&k, "Gemini", "prov-2", s.provider == 2, 2))
+        .child(provider_chip(&k, "xAI", "prov-3", s.provider == 3, 3))
+        .child(provider_chip(&k, "OpenCode", "prov-4", s.provider == 4, 4))
+        .child(provider_chip(&k, "ACP", "prov-5", s.provider == 5, 5))
+        .child(provider_chip(&k, "Custom", "prov-6", s.provider == 6, 6))
+        .child(el().w(if compact { 120.0 } else { 180.0 }).child(model_field));
 
     let custom_fields = (s.provider == 6).then(|| {
         col()
@@ -501,8 +648,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .key("content")
         .w_full()
         .h_full()
-        .padding(16.0)
-        .gap(12.0)
+        .min_h(0.0)
+        .padding(if compact { 12.0 } else { 16.0 })
+        .gap(10.0)
         .fill(k.c.layer_01)
         .child(
             text(chat_header)
@@ -510,20 +658,30 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .color(k.c.text_base),
         )
         .child(providers_row)
-        .child(model_field)
         .children(custom_fields)
         .child(
             col()
                 .key("stream")
                 .w_full()
                 .grow(1.0)
+                .min_h(0.0)
                 .padding(12.0)
                 .gap(8.0)
                 .radius(RADIUS)
                 .fill(k.c.bg_base)
                 .border(1.0, k.c.border_muted)
-                .child(text("Stream").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
+                .scroll(ScrollSpec::stick_bottom())
                 .child(text(stream_body).font(FONT_MONO).color(k.c.text_base)),
+        )
+        .child(
+            text(status_copy)
+                .key("status-line")
+                .font(FONT_UI)
+                .color(if s.status_line.is_empty() {
+                    k.c.text_muted
+                } else {
+                    k.c.text_base
+                }),
         )
         .child(
             TextInput::new(&s.prompt)
@@ -1126,11 +1284,52 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             )
     };
 
+    let mut settings_fields = col().key("settings-fields").w_full().gap(8.0);
+    for name in crate::settings::SECRET_NAMES {
+        settings_fields = settings_fields.child(secret_field(&k, s, name));
+    }
+    let settings_pane = col()
+        .key("settings")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(16.0)
+        .gap(12.0)
+        .fill(k.c.layer_01)
+        .scroll(ScrollSpec::default())
+        .child(text("Settings").font(FONT_MD).color(k.c.text_base))
+        .child(
+            text("Cloud provider keys stay on the worker. Saved values are never shown.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    Button::new("Refresh")
+                        .on_press(|st: &mut State| crate::settings::refresh(st))
+                        .build(&k)
+                        .key("settings-refresh"),
+                )
+                .child(spacer())
+                .child(
+                    text(s.settings_status.clone())
+                        .font(FONT_UI)
+                        .color(k.c.text_muted)
+                        .key("settings-status"),
+                ),
+        )
+        .child(settings_fields);
+
     let main_pane = match s.screen {
         1 => market_pane,
         2 => crate::pairing_browser::pair_pane(&k, s),
         3 => files_pane,
         4 => agent_pane,
+        5 => settings_pane,
         _ => chat_pane,
     };
 
@@ -1311,119 +1510,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     ),
             );
         }
-        agent_strip = agent_strip
-            .child(
-                row()
-                    .key("nav-market")
-                    .h(28.0)
-                    .px(10.0)
-                    .center_y()
-                    .radius(RADIUS)
-                    .fill(if s.screen == 1 {
-                        k.c.bg_accent
-                    } else {
-                        k.c.layer_01
-                    })
-                    .border(1.0, k.c.border_muted)
-                    .motion(SPRING)
-                    .on_press(|st: &mut State| {
-                        st.screen = 1;
-                        crate::marketplace::refresh(st);
-                    })
-                    .child(
-                        text("Market")
-                            .font(FONT_UI)
-                            .color(if s.screen == 1 {
-                                k.c.text_inverse
-                            } else {
-                                k.c.text_base
-                            }),
-                    ),
-            )
-            .child(
-                row()
-                    .key("nav-pair")
-                    .h(28.0)
-                    .px(10.0)
-                    .center_y()
-                    .radius(RADIUS)
-                    .fill(if s.screen == 2 {
-                        k.c.bg_accent
-                    } else {
-                        k.c.layer_01
-                    })
-                    .border(1.0, k.c.border_muted)
-                    .motion(SPRING)
-                    .on_press(|st: &mut State| {
-                        st.screen = 2;
-                    })
-                    .child(
-                        text("Pair")
-                            .font(FONT_UI)
-                            .color(if s.screen == 2 {
-                                k.c.text_inverse
-                            } else {
-                                k.c.text_base
-                            }),
-                    ),
-            )
-            .child(
-                row()
-                    .key("nav-files")
-                    .h(28.0)
-                    .px(10.0)
-                    .center_y()
-                    .radius(RADIUS)
-                    .fill(if s.screen == 3 {
-                        k.c.bg_accent
-                    } else {
-                        k.c.layer_01
-                    })
-                    .border(1.0, k.c.border_muted)
-                    .motion(SPRING)
-                    .on_press(|st: &mut State| {
-                        st.screen = 3;
-                        crate::files::refresh(st);
-                    })
-                    .child(
-                        text("Files")
-                            .font(FONT_UI)
-                            .color(if s.screen == 3 {
-                                k.c.text_inverse
-                            } else {
-                                k.c.text_base
-                            }),
-                    ),
-            )
-            .child(
-                row()
-                    .key("nav-agent")
-                    .h(28.0)
-                    .px(10.0)
-                    .center_y()
-                    .radius(RADIUS)
-                    .fill(if s.screen == 4 {
-                        k.c.bg_accent
-                    } else {
-                        k.c.layer_01
-                    })
-                    .border(1.0, k.c.border_muted)
-                    .motion(SPRING)
-                    .on_press(|st: &mut State| {
-                        st.screen = 4;
-                        crate::agents::sync_form(st);
-                        crate::agents::refresh(st);
-                    })
-                    .child(
-                        text("Agent")
-                            .font(FONT_UI)
-                            .color(if s.screen == 4 {
-                                k.c.text_inverse
-                            } else {
-                                k.c.text_base
-                            }),
-                    ),
-            );
+        let screen_nav = row()
+            .key("screen-nav")
+            .w_full()
+            .px(12.0)
+            .py(8.0)
+            .gap(8.0)
+            .flex_wrap()
+            .fill(k.c.bg_base)
+            .child(compact_screen_chip(&k, "Chat", "nav-chat", s.screen == 0, 0))
+            .child(compact_screen_chip(&k, "Files", "nav-files", s.screen == 3, 3))
+            .child(compact_screen_chip(&k, "Market", "nav-market", s.screen == 1, 1))
+            .child(compact_screen_chip(&k, "Pair", "nav-pair", s.screen == 2, 2))
+            .child(compact_screen_chip(&k, "Agent", "nav-agent", s.screen == 4, 4))
+            .child(compact_screen_chip(
+                &k,
+                "Settings",
+                "nav-settings",
+                s.screen == 5,
+                5,
+            ));
         col()
             .key("body")
             .w_full()
@@ -1434,6 +1540,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(queue_open)
             .child(messages_open)
             .child(main_pane.min_h(0.0))
+            .child(el().w_full().h(1.0).fill(k.c.border_muted))
+            .child(screen_nav)
     } else {
         let mut sidebar = col()
             .key("sidebar")
@@ -1459,7 +1567,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(screen_nav_item(&k, "Market", "nav-market", s.screen == 1, 1))
             .child(screen_nav_item(&k, "Pair", "nav-pair", s.screen == 2, 2))
             .child(screen_nav_item(&k, "Files", "nav-files", s.screen == 3, 3))
-            .child(screen_nav_item(&k, "Agent", "nav-agent", s.screen == 4, 4));
+            .child(screen_nav_item(&k, "Agent", "nav-agent", s.screen == 4, 4))
+            .child(screen_nav_item(&k, "Settings", "nav-settings", s.screen == 5, 5));
         row()
             .key("body")
             .w_full()

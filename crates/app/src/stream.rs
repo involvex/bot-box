@@ -71,7 +71,7 @@ pub fn poll(state: &mut State, _now: f64, _tx: &mut Tx) -> bool {
         match note {
             LiveNote::Event(event) => apply_event(state, &event),
             LiveNote::Failed(message) => {
-                push_line(state, &format!("error connect: {message}"));
+                state.status_line = friendly_worker_error(&state.worker_url, &message);
                 state.streaming = false;
             }
             LiveNote::End => state.streaming = false,
@@ -81,7 +81,7 @@ pub fn poll(state: &mut State, _now: f64, _tx: &mut Tx) -> bool {
                 }
             }
             LiveNote::ResumeFailed(message) => {
-                push_line(state, &format!("resume: {message}"));
+                state.status_line = friendly_worker_error(&state.worker_url, &message);
             }
         }
     }
@@ -94,13 +94,13 @@ pub fn begin_turn(state: &mut State) {
     }
     let prompt = state.prompt.text.trim().to_string();
     if prompt.is_empty() {
-        push_line(state, "error prompt: type a message before sending");
+        state.status_line = "Type a message before sending".into();
         return;
     }
     let endpoint = match parse_worker_url(&state.worker_url) {
         Ok(endpoint) => endpoint,
         Err(message) => {
-            push_line(state, &format!("error url: {message}"));
+            state.status_line = format!("error url: {message}");
             return;
         }
     };
@@ -108,13 +108,14 @@ pub fn begin_turn(state: &mut State) {
         match custom_profile_body(state) {
             Ok(body) => Some(body),
             Err(message) => {
-                push_line(state, &format!("error custom: {message}"));
+                state.status_line = format!("error custom: {message}");
                 return;
             }
         }
     } else {
         None
     };
+    state.status_line.clear();
     sync_session_id(state);
     state.streaming = true;
     state.turn_assistant.clear();
@@ -459,6 +460,24 @@ pub fn provider_profile_id(index: usize) -> &'static str {
     }
 }
 
+pub fn friendly_worker_error(worker_url: &str, err: &str) -> String {
+    let lower = err.to_ascii_lowercase();
+    if lower.contains("refused")
+        || lower.contains("10061")
+        || lower.contains("os error 111")
+        || lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("failed to connect")
+        || lower.contains("actively refused")
+    {
+        format!(
+            "Worker unreachable at {worker_url}. Start bun run --filter @botbox/worker dev"
+        )
+    } else {
+        err.to_string()
+    }
+}
+
 pub fn parse_worker_url(input: &str) -> Result<WorkerEndpoint, &'static str> {
     let rest = input
         .trim()
@@ -508,7 +527,7 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
         BotBoxEvent::ToolCall { name, .. } => push_line(state, &format!("[{name}]")),
         BotBoxEvent::Error { code, message, .. } => {
             state.turn_assistant.clear();
-            push_line(state, &format!("error {code}: {message}"));
+            state.status_line = format!("{code}: {message}");
             state.streaming = false;
         }
         BotBoxEvent::Done { .. } => {
@@ -1091,7 +1110,8 @@ mod tests {
         begin_turn(&mut state);
         assert!(!state.streaming);
         assert!(state.prompt.text.is_empty());
-        assert!(state.stream.contains("error prompt"));
+        assert!(state.status_line.contains("Type a message"));
+        assert!(!state.stream.contains("error prompt"));
     }
 
     #[test]
@@ -1101,7 +1121,8 @@ mod tests {
         state.prompt = rune::TextEdit::new("hello");
         begin_turn(&mut state);
         assert!(!state.streaming);
-        assert!(state.stream.contains("error custom"));
+        assert!(state.status_line.contains("error custom"));
+        assert!(!state.stream.contains("error custom"));
     }
 
     #[test]

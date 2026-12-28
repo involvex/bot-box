@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cf dev",
+    "migrate:local": "cf d1 migrations apply 46e826a6-4d08-473f-998a-20ea48671c2c --local --dir migrations",
+    "dev": "bun run migrate:local && cf dev",
     "deploy": "cf deploy",
     "test": "bun test",
     "check": "bun check",

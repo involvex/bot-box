@@ -11,8 +11,9 @@ const html = `<!doctype html>
   <title>Bot-Box Pairing</title>
   <style>
     :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
-    body { margin: 0; background: #0f1115; color: #e8eaed; min-height: 100vh; display: grid; place-items: center; }
-    main { width: min(520px, 92vw); display: grid; gap: 1rem; }
+    html, body { height: 100%; }
+    body { margin: 0; background: #0f1115; color: #e8eaed; min-height: 100%; display: grid; place-items: start center; overflow: auto; }
+    main { width: min(520px, 92vw); display: grid; gap: 1rem; padding: 16px 0 24px; }
     h1 { font-size: 1.4rem; margin: 0; letter-spacing: -0.02em; }
     h2 { font-size: 1rem; margin: 0; color: #e8eaed; }
     p { margin: 0; color: #9aa0a6; line-height: 1.45; }

@@ -1,4 +1,4 @@
-import type { BotBoxEvent } from "@botbox/protocol";
+import { isCloudProviderSecretName, type BotBoxEvent } from "@botbox/protocol";
 import { appendChatTurn } from "./chat-turns.ts";
 import { persistFileMeta, runnerFramesForForward } from "./files.ts";
 import { persistQueueStatus } from "./queues.ts";
@@ -92,6 +92,30 @@ export class SessionHub implements DurableObject {
     }
     if (url.pathname === "/runner/rpc" && request.method === "POST") {
       return this.runnerRpc(request);
+    }
+    if (url.pathname === "/provider-secrets" && request.method === "GET") {
+      const values =
+        (await this.state.storage.get<Record<string, string>>("providerSecrets")) ?? {};
+      return Response.json({ values });
+    }
+    if (url.pathname === "/provider-secrets" && request.method === "PUT") {
+      let body: { name?: unknown; value?: unknown };
+      try {
+        body = (await request.json()) as { name?: unknown; value?: unknown };
+      } catch {
+        return Response.json({ error: "invalid_json" }, { status: 400 });
+      }
+      if (typeof body.name !== "string" || typeof body.value !== "string" || !body.value.trim()) {
+        return Response.json({ error: "invalid_secret" }, { status: 400 });
+      }
+      if (!isCloudProviderSecretName(body.name)) {
+        return Response.json({ error: "rejected_secret" }, { status: 400 });
+      }
+      const values =
+        (await this.state.storage.get<Record<string, string>>("providerSecrets")) ?? {};
+      values[body.name] = body.value;
+      await this.state.storage.put("providerSecrets", values);
+      return Response.json({ ok: true, name: body.name, set: true });
     }
     return new Response("not found", { status: 404 });
   }

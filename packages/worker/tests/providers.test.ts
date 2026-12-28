@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import worker, { type Env } from "../src/index.ts";
+import worker, { resetSecretOverlay, type Env } from "../src/index.ts";
 
 type ProfileRow = {
   id: string;
@@ -108,6 +108,7 @@ describe("POST /v1/chat/stream with custom profile", () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    resetSecretOverlay();
   });
 
   test("streams a full turn against the custom base URL", async () => {
@@ -202,8 +203,12 @@ describe("POST /v1/chat/stream with custom profile", () => {
         env,
       );
 
-    expect((await request()).status).toBe(200);
-    expect((await request("gpt-4o-mini")).status).toBe(200);
+    const first = await request();
+    expect(first.status).toBe(200);
+    expect(await first.text()).toContain('"type":"done"');
+    const second = await request("gpt-4o-mini");
+    expect(second.status).toBe(200);
+    expect(await second.text()).toContain('"type":"done"');
     expect(seenModels).toEqual(["demo-model", "gpt-4o-mini"]);
   });
 

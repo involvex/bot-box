@@ -10,8 +10,9 @@
 - `bun run fmt` / `bun run fmt:check` / `bun run lint` — format via `bunfig.toml` `[fmt]` (`lint` = `fmt --check`; no ESLint yet)
 - `rune check --pins-only` — identical Rune URL + rev (uses `.rune-pin.json` when present)
 - `rune pins sync --rev <sha>` — rewrite Rune pins/patches and write `.rune-pin.json`
-- `rune check` — pins + `cargo check`
-- `rune dev` — desktop hot reload / watch-and-restart
+- `rune check --manifest-path crates/desktop/Cargo.toml` — pins + `cargo check` (root `Cargo.toml` is a virtual workspace)
+- `rune dev --manifest-path crates/desktop/Cargo.toml` — desktop hot reload / watch-and-restart
+- `bun run --filter @botbox/mobile dev` — build APK and print `adb reverse` / install / launch (agents never run `adb`)
 - `bun run --filter @botbox/protocol test`
 - `bun run --filter @botbox/worker test`
 - `bun run --filter @botbox/runner test`
@@ -84,10 +85,12 @@
 - Pairing: `POST /v1/pair` mints a short-lived code; `POST /v1/pair/complete` requires the code to exist, be unexpired, and unused, then marks it used. Replay returns 400/404.
 - Agent CRUD: `POST/PATCH/DELETE /v1/agents` (label, `providerProfileId`, `workspacePath`); shell Agent tab refreshes from `GET /v1/agents` + `GET /v1/providers`. Remove stays hidden when only one agent remains; delete cleans `agent_plugins` / `agent_skills` / `workspaces` and leaves `chat_turns`.
 - Maestro MCP is the bundled `maestro mcp` (global Cursor `~/.cursor/mcp.json` + OpenCode `~/.config/opencode/opencode.json`); the archived PyPI `maestro-mcp` is unused. Agents still never run `adb install` / `am start` — print those commands for the user.
+- Pairing UI on `:8788` needs worker CORS (`OPTIONS` 204 + `Access-Control-Allow-Origin` for loopback/LAN). `@botbox/worker` `dev` and `bun run smoke` apply local D1 migrations first. Missing D1 rows fall back to builtin presets; unknown profile ids return `unknown_provider` instead of OpenAI. Kilo chat looks up `KILO_API_KEY`.
+- Settings (`GET/PUT /v1/secrets`) reports allowlisted names as set/missing only. Overlay lives in SessionHub storage; local `BOTBOX_ENV=dev` also writes gitignored `packages/worker/.env`. Empty save leaves the current value. Never log or return secret values.
 
 ## Current work
 
-- See [Roadmap.md](Roadmap.md). Files cut landed (binary pull/save, delete/mkdir). Later items wait. R2 parked under Blocked.
+- See [Roadmap.md](Roadmap.md). Stabilize cut landed (CORS, D1 migrate-on-dev, Kilo secrets, Settings, chat-first shell). Later items wait. R2 parked under Blocked.
 
 ## Learned preferences
 
