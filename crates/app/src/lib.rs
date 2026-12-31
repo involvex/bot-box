@@ -9,6 +9,7 @@ mod messages;
 mod pairing_browser;
 mod protocol;
 mod queue;
+mod sessions;
 mod settings;
 mod status;
 mod stream;
@@ -19,8 +20,9 @@ use rune::{AppSpec, TextEdit};
 
 pub use messages::MessageEntry;
 pub use queue::QueueItem;
-pub use view::view;
+pub use sessions::SessionEntry;
 pub use view::TITLEBAR_H;
+pub use view::view;
 
 pub const TITLE: &str = "Bot Box";
 
@@ -101,6 +103,9 @@ pub struct State {
     pub messages_to: TextEdit,
     pub messages_body: TextEdit,
     pub messages_status: String,
+    pub sessions_open: bool,
+    pub sessions_items: Vec<SessionEntry>,
+    pub sessions_status: String,
     pub worker_online: bool,
     pub status_line: String,
     pub settings_status: String,
@@ -222,6 +227,9 @@ impl Default for State {
             messages_to: TextEdit::new("agent_2"),
             messages_body: TextEdit::new(""),
             messages_status: "Open Messages to load agent messages".into(),
+            sessions_open: false,
+            sessions_items: Vec::new(),
+            sessions_status: "Open Sessions to load saved chats".into(),
             worker_online: false,
             status_line: String::new(),
             settings_status: "Open Settings to check provider keys".into(),
@@ -316,6 +324,7 @@ fn setup(state: &mut State, waker: rune::Waker) {
     marketplace::install_waker(waker.clone());
     queue::install_waker(waker.clone());
     messages::install_waker(waker.clone());
+    sessions::install_waker(waker.clone());
     teams::install_waker(waker.clone());
     files::install_waker(waker.clone());
     agents::install_waker(waker.clone());
@@ -326,6 +335,7 @@ fn setup(state: &mut State, waker: rune::Waker) {
     status::refresh(state);
     settings::refresh(state);
     stream::resume_session(state);
+    sessions::refresh(state);
     live::sync(state);
 }
 
@@ -343,7 +353,8 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let j = settings::poll(state);
     let k = avatar::poll(state, now, tx);
     let l = live::poll(state);
-    a || b || c || d || e || f || g || h || i || j || k || l
+    let m = sessions::poll(state);
+    a || b || c || d || e || f || g || h || i || j || k || l || m
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -439,6 +450,23 @@ mod tests {
         assert!(rt.find("messages-to").is_some());
         assert!(rt.find("messages-body").is_some());
         assert!(rt.find("messages-send").is_some());
+    }
+
+    #[test]
+    fn sessions_toggle_opens_drawer() {
+        let mut state = State::default();
+        state.worker_url = "http://example.com".into();
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("sessions-drawer").is_none());
+        let (x, y) = rt.find("sessions-toggle").expect("sessions-toggle");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.sessions_open);
+        assert!(rt.find("sessions-drawer").is_some());
+        assert!(rt.find("sessions-empty").is_some());
+        assert!(rt.find("sessions-refresh").is_some());
     }
 
     #[test]

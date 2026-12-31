@@ -32,7 +32,9 @@ import {
 import {
   appendChatTurnUnlessDuplicate,
   CHAT_TURN_LIMIT_DEFAULT,
+  deleteChatSession,
   latestUserContent,
+  listChatSessions,
   loadChatTurns,
 } from "./chat-turns.ts";
 import { formatSse } from "./event-log.ts";
@@ -1560,6 +1562,39 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
     }
     const stub = hubStub(env, teamId);
     return stub.fetch(new Request("https://hub/ws/client", request as unknown as RequestInit));
+  }
+
+  if (path === "/v1/sessions" && request.method === "GET") {
+    let teamId: string;
+    try {
+      teamId = resolveTeamId(url.searchParams.get("teamId"));
+    } catch {
+      return json({ error: "invalid_team_id" }, { status: 400 });
+    }
+    const agentId = url.searchParams.get("agentId")?.trim() ?? "";
+    const limitRaw = url.searchParams.get("limit");
+    const limit = limitRaw ? Number(limitRaw) : undefined;
+    try {
+      const items = await listChatSessions(env.DB, { agentId, teamId, limit });
+      return json({ items });
+    } catch {
+      return json({ items: [] });
+    }
+  }
+
+  const sessionMatch = path.match(/^\/v1\/sessions\/([^/]+)$/);
+  if (sessionMatch && request.method === "DELETE") {
+    const sessionId = decodeURIComponent(sessionMatch[1] ?? "").trim();
+    if (!sessionId || sessionId === "ws") {
+      return json({ error: "session_id_required" }, { status: 400 });
+    }
+    try {
+      const deleted = await deleteChatSession(env.DB, sessionId);
+      if (deleted === 0) return json({ error: "not_found" }, { status: 404 });
+      return json({ ok: true, sessionId, deleted });
+    } catch {
+      return json({ error: "not_found" }, { status: 404 });
+    }
   }
 
   const turnsMatch = path.match(/^\/v1\/sessions\/([^/]+)\/turns$/);

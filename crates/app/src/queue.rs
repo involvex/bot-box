@@ -11,8 +11,8 @@ use std::time::Duration;
 use rune::Waker;
 use serde::Deserialize;
 
-use crate::stream::{parse_worker_url, WorkerEndpoint};
 use crate::State;
+use crate::stream::{WorkerEndpoint, parse_worker_url};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueueItem {
@@ -155,6 +155,7 @@ pub fn select_team(state: &mut State, team_id: String) {
     state.team_id = team_id;
     state.queue_items.clear();
     refresh(state);
+    crate::sessions::refresh(state);
 }
 
 pub fn approve(state: &mut State, task_id: String) {

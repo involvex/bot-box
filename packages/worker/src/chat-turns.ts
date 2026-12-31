@@ -1,6 +1,7 @@
 import type { ChatMessage } from "@botbox/protocol";
 
 export const CHAT_TURN_LIMIT_DEFAULT = 40;
+export const SESSION_LIST_LIMIT_DEFAULT = 50;
 
 export type ChatTurnRole = ChatMessage["role"];
 
@@ -23,10 +24,26 @@ export type ChatTurnRow = {
   createdAt: string;
 };
 
+export type ChatSessionSummary = {
+  sessionId: string;
+  agentId: string;
+  teamId: string;
+  turnCount: number;
+  preview: string;
+  startedAt: string;
+  lastActivityAt: string;
+};
+
 const ROLES = new Set<ChatTurnRole>(["system", "user", "assistant", "tool"]);
 
 export function isChatTurnRole(value: unknown): value is ChatTurnRole {
   return typeof value === "string" && ROLES.has(value as ChatTurnRole);
+}
+
+export function clampSessionListLimit(limit: number | undefined): number {
+  const raw = typeof limit === "number" && Number.isFinite(limit) ? Math.floor(limit) : NaN;
+  if (!Number.isFinite(raw)) return SESSION_LIST_LIMIT_DEFAULT;
+  return Math.max(1, Math.min(200, raw));
 }
 
 export async function appendChatTurn(
@@ -139,6 +156,95 @@ export async function loadChatTurns(
   }
   turns.reverse();
   return turns;
+}
+
+export type ListChatSessionsInput = {
+  agentId?: string;
+  teamId?: string;
+  limit?: number;
+};
+
+type SessionGroupRow = {
+  sessionId: string;
+  agentId: string;
+  teamId: string;
+  turnCount: number;
+  startedAt: string;
+  lastActivityAt: string;
+};
+
+/** Sessions that already have at least one persisted turn, newest activity first. */
+export async function listChatSessions(
+  db: D1Database,
+  input: ListChatSessionsInput = {},
+): Promise<ChatSessionSummary[]> {
+  const agentId = input.agentId?.trim() ?? "";
+  const teamId = (input.teamId ?? "global").trim() || "global";
+  const limit = clampSessionListLimit(input.limit);
+
+  const stmt = agentId
+    ? db
+        .prepare(
+          `SELECT session_id as sessionId, agent_id as agentId, team_id as teamId,
+                  COUNT(*) as turnCount, MIN(created_at) as startedAt, MAX(created_at) as lastActivityAt
+             FROM chat_turns
+            WHERE agent_id = ? AND team_id = ?
+            GROUP BY session_id
+            ORDER BY lastActivityAt DESC
+            LIMIT ?`,
+        )
+        .bind(agentId, teamId, limit)
+    : db
+        .prepare(
+          `SELECT session_id as sessionId, agent_id as agentId, team_id as teamId,
+                  COUNT(*) as turnCount, MIN(created_at) as startedAt, MAX(created_at) as lastActivityAt
+             FROM chat_turns
+            WHERE team_id = ?
+            GROUP BY session_id
+            ORDER BY lastActivityAt DESC
+            LIMIT ?`,
+        )
+        .bind(teamId, limit);
+
+  const { results } = await stmt.all<SessionGroupRow>();
+  const items: ChatSessionSummary[] = [];
+  for (const row of results ?? []) {
+    const sessionId = String(row.sessionId ?? "").trim();
+    if (!sessionId) continue;
+    const previewRow = await db
+      .prepare(
+        `SELECT content FROM chat_turns
+          WHERE session_id = ? AND role = 'user'
+          ORDER BY seq ASC
+          LIMIT 1`,
+      )
+      .bind(sessionId)
+      .first<{ content: string }>();
+    items.push({
+      sessionId,
+      agentId: String(row.agentId ?? ""),
+      teamId: String(row.teamId ?? teamId),
+      turnCount: Number(row.turnCount) || 0,
+      preview: previewRow?.content ?? "",
+      startedAt: String(row.startedAt ?? ""),
+      lastActivityAt: String(row.lastActivityAt ?? ""),
+    });
+  }
+  return items;
+}
+
+/** Delete every persisted turn for a session. Returns the deleted row count. */
+export async function deleteChatSession(db: D1Database, sessionId: string): Promise<number> {
+  const sid = sessionId.trim();
+  if (!sid) return 0;
+  const countRow = await db
+    .prepare(`SELECT COUNT(*) as n FROM chat_turns WHERE session_id = ?`)
+    .bind(sid)
+    .first<{ n: number }>();
+  const existing = Number(countRow?.n) || 0;
+  if (existing === 0) return 0;
+  await db.prepare(`DELETE FROM chat_turns WHERE session_id = ?`).bind(sid).run();
+  return existing;
 }
 
 /** Last user message in a chat request body (the turn being sent). */
