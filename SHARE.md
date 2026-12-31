@@ -1,5 +1,28 @@
 # Share draft
 
+## Live updates + SSE reconnect
+
+### Audience
+
+Someone running two Bot-Box shells (desktop + phone, or two desktops) who currently has to change screens before a pending approval or agent message shows up, or who loses a cloud chat turn when the stream drops.
+
+### Announcement
+
+The Rune shell now keeps a `/v1/sessions/ws` subscription for the selected team, so queue approvals, agent messages, file metadata, and runner status arrive live. Chat tokens still stream over SSE. If that stream drops mid-turn, the client retries with backoff and `Last-Event-ID`; the worker replays SessionHub events and skips a duplicate user or assistant turn. `bun run smoke` opens two WebSocket clients and checks they both see the same `agent_msg`.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
+
 ## Stabilize local stack + Settings
 
 ### Audience

@@ -388,6 +388,13 @@ function fakeEnv(
                   .reduce((max, row) => Math.max(max, row.seq), 0);
                 return { maxSeq } as T;
               }
+              if (sql.includes("FROM chat_turns") && sql.includes("LIMIT 1")) {
+                const sessionId = String(args[0] ?? "");
+                const last = store.chatTurns
+                  .filter((row) => row.session_id === sessionId)
+                  .sort((a, b) => b.seq - a.seq)[0];
+                return last ? ({ role: last.role, content: last.content } as T) : null;
+              }
               return null;
             },
             async run() {

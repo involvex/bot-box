@@ -1,5 +1,13 @@
 import { isCloudProviderSecretName, type BotBoxEvent } from "@botbox/protocol";
-import { appendChatTurn } from "./chat-turns.ts";
+import { appendChatTurnUnlessDuplicate } from "./chat-turns.ts";
+import {
+  eventSessionId,
+  eventsAfter,
+  formatSse,
+  sessionSettled,
+  trimEventLog,
+  type LoggedEvent,
+} from "./event-log.ts";
 import { persistFileMeta, runnerFramesForForward } from "./files.ts";
 import { persistQueueStatus } from "./queues.ts";
 
@@ -30,6 +38,15 @@ type AssistantBuffer = {
   text: string;
 };
 
+type ResumeWaiter = {
+  sessionId: string;
+  after: number;
+  enqueue: (chunk: Uint8Array) => void;
+  close: () => void;
+};
+
+const RESUME_WAIT_MS = 45_000;
+
 /** Live fan-out for client SSE/WS and the outbound runner socket. */
 export class SessionHub implements DurableObject {
   private clients = new Set<ClientSocket>();
@@ -37,6 +54,9 @@ export class SessionHub implements DurableObject {
   private runnerId = "runner_default";
   private pendingRpc = new Map<string, PendingRpc>();
   private assistantBuffers = new Map<string, AssistantBuffer>();
+  private nextEventId = 1;
+  private eventLog: LoggedEvent[] = [];
+  private resumeWaiters = new Set<ResumeWaiter>();
 
   constructor(
     private readonly state: DurableObjectState,
@@ -54,8 +74,11 @@ export class SessionHub implements DurableObject {
     if (url.pathname === "/broadcast" && request.method === "POST") {
       const event = (await request.json()) as BotBoxEvent;
       this.persistQueueEvent(event);
-      this.broadcast(event);
-      return Response.json({ ok: true });
+      const eventId = this.broadcast(event);
+      return Response.json({ ok: true, eventId });
+    }
+    if (url.pathname === "/chat/resume") {
+      return this.resumeChat(request);
     }
     if (url.pathname === "/runner/status") {
       return Response.json({
@@ -235,7 +258,10 @@ export class SessionHub implements DurableObject {
     this.state.waitUntil(persistQueueStatus(this.env.DB, event, teamId).catch(() => {}));
   }
 
-  broadcast(event: BotBoxEvent) {
+  broadcast(event: BotBoxEvent): number {
+    const id = this.nextEventId++;
+    this.eventLog.push({ id, sessionId: eventSessionId(event), event });
+    trimEventLog(this.eventLog);
     const payload = JSON.stringify(event);
     for (const client of this.clients) {
       try {
@@ -244,6 +270,84 @@ export class SessionHub implements DurableObject {
         this.clients.delete(client);
       }
     }
+    const sessionId = eventSessionId(event);
+    if (sessionId) {
+      const chunk = new TextEncoder().encode(formatSse(id, event));
+      for (const waiter of this.resumeWaiters) {
+        if (waiter.sessionId !== sessionId || id <= waiter.after) continue;
+        try {
+          waiter.enqueue(chunk);
+        } catch {
+          this.resumeWaiters.delete(waiter);
+          continue;
+        }
+        if (event.type === "done" || event.type === "error") {
+          this.resumeWaiters.delete(waiter);
+          waiter.close();
+        }
+      }
+    }
+    return id;
+  }
+
+  private resumeChat(request: Request): Response {
+    const url = new URL(request.url);
+    const sessionId = url.searchParams.get("sessionId")?.trim() ?? "";
+    const afterRaw = Number(url.searchParams.get("after") ?? 0);
+    const after = Number.isFinite(afterRaw) && afterRaw > 0 ? Math.floor(afterRaw) : 0;
+    if (!sessionId) {
+      return Response.json({ error: "session_id_required" }, { status: 400 });
+    }
+    const encoder = new TextEncoder();
+    let closed = false;
+    let waiter: ResumeWaiter | null = null;
+    const stream = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        const close = () => {
+          if (closed) return;
+          closed = true;
+          if (waiter) this.resumeWaiters.delete(waiter);
+          try {
+            controller.close();
+          } catch {
+            /* already closed */
+          }
+        };
+        for (const row of eventsAfter(this.eventLog, after, sessionId)) {
+          if (closed) return;
+          controller.enqueue(encoder.encode(formatSse(row.id, row.event)));
+          if (row.event.type === "done" || row.event.type === "error") {
+            close();
+            return;
+          }
+        }
+        if (sessionSettled(this.eventLog, sessionId)) {
+          close();
+          return;
+        }
+        waiter = {
+          sessionId,
+          after,
+          enqueue: (chunk) => {
+            if (!closed) controller.enqueue(chunk);
+          },
+          close,
+        };
+        this.resumeWaiters.add(waiter);
+        setTimeout(() => close(), RESUME_WAIT_MS);
+      },
+      cancel: () => {
+        closed = true;
+        if (waiter) this.resumeWaiters.delete(waiter);
+      },
+    });
+    return new Response(stream, {
+      headers: {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+      },
+    });
   }
 
   private trackAssistantTurn(event: BotBoxEvent) {
@@ -268,7 +372,7 @@ export class SessionHub implements DurableObject {
       if (sessionId) this.assistantBuffers.delete(sessionId);
       if (!sessionId || !buf?.text) return;
       this.state.waitUntil(
-        appendChatTurn(this.env.DB, {
+        appendChatTurnUnlessDuplicate(this.env.DB, {
           sessionId,
           agentId: buf.agentId || event.agentId,
           teamId: buf.teamId,

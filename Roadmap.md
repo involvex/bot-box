@@ -11,13 +11,11 @@ The stabilize cut landed. Promote from Later when the next ship starts.
 Useful, still local-first; land after the Now cut settles.
 
 - [ ] **Session list UI** — list persisted sessions per agent (after the Now persistence item), switch/resume, and delete. Done when a workspace restart shows the same session list.
-- [ ] **Client WebSocket live updates** — make the Rune shell subscribe to `/v1/sessions/ws` in addition to SSE so queue, file, and agent messages arrive without polling a screen. Done when two clients see the same approval event live.
 - [ ] **Attachment upload from phone** — pick an image/small file and push it through the existing chunked `POST /v1/files` path (48 KiB frames, 32 MiB cap). Done when the byte lands in the runner workspace and `file_meta` matches its hash.
 - [ ] **Marketplace detail view** — show instructions / package files before install and filter listings by category or slug. Done when a plugin's file list is visible without installing.
 - [ ] **Runner diagnostics pane** — surface runner id, last status change, and pending RPC count in the shell via `GET /v1/teams/:id`. Done when a disconnect reason is visible without reading logs.
 - [ ] **Smoke: both chat routes** — extend `bun run smoke` with a stub OpenAI-compatible endpoint for the cloud route and a fake local provider for the runner route; assert `delta` → `done`. Done when smoke covers health, runner, workspace, and chat.
 - [ ] **Runner container image** — publish a small image for `packages/runner` with `BOTBOX_WORKER_URL`, `BOTBOX_TEAM_ID`, `BOTBOX_RUNNER_TOKEN` documented. Done when `docker run` connects as a team runner.
-- [ ] **SSE reconnect with backoff** — recover from a dropped stream with bounded retries and resume from the last received event. Done when killing a cloud stream mid-turn reconnects without duplicating a turn.
 - [ ] **Markdown stream rendering** — render headings, code blocks, and links in the Rune stream instead of plain text, keeping tool-call lines distinct. Done when a fenced code sample is readable on desktop and phone.
 - [ ] **CLI shell completions** — generate completions for `botbox` commands and `--json`/`--team` flags. Done when completions work for the documented commands.
 - [ ] **Docs pass** — translate `Plan.md` to English and add pairing, team, provider, files, and CLI walkthroughs to `README.md`. Done when a fresh clone can reach a live chat from the README alone.
@@ -54,6 +52,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 - [ ] Share marketplace review-queue: free announcement draft in SHARE.md
 - [ ] Share per-turn model override: free announcement draft in SHARE.md
 - [ ] Share stabilize local stack + Settings: free announcement draft in SHARE.md
+- [ ] Share live updates + SSE reconnect: free announcement draft in SHARE.md
 
 ## Blocked
 
@@ -62,6 +61,8 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Live updates + SSE reconnect: the shell subscribes to `/v1/sessions/ws` for queue, agent, file, and runner events; chat SSE retries with bounded backoff and `Last-Event-ID` resume; duplicate user/assistant turns are skipped on retry. `bun run smoke` asserts two WS clients see the same `agent_msg`.
+- [x] Animated agent avatars: sidebar and chat header show sleep, thinking, speaking, tool work, and pending-approval moods (#36)
 - [x] Stabilize local stack, Settings keys, and chat-first shell: pairing CORS, D1 migrate-on-dev/smoke, Kilo builtin fallback (`KILO_API_KEY`), friendly unreachable errors, Settings overlay (set/missing only), compact nav, scrollable transcript, Pair embed fit
 - [x] Binary file pull + save: workspace `file_read` keeps the 64 KiB UTF-8 preview by default; `encoding=base64` returns bytes up to 512 KiB; Files tab Save writes to the device and tries `file://` open
 - [x] File actions: runner `file_mkdir` / `file_delete`, `POST /v1/workspace/mkdir`, `DELETE /v1/workspace/files`, Files tab New folder / Delete, `botbox files mkdir|rm`; created folders survive refresh and deleted files leave `file_list`
@@ -70,7 +71,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 - [x] x86_64 Android release artifact: release workflow builds and attaches arm64-v8a and x86_64 APKs
 - [x] Queue visibility: `GET /v1/queues?status=&teamId=`, `botbox queue list`, and the Rune drawer reloads pending approvals for the selected team on startup, team switch, and screen change; runner `queue_status` events persist in D1 `tasks`
 - [x] One-time pairing codes: `/v1/pair/complete` checks the code exists, is unexpired, and is unused before minting a token; replay returns 400/404
-- [x] Agent messages in the shell: `agent_msg` renders in the chat stream; Messages drawer (from/to/body, From defaults to the selected agent and To to the other) sends via `POST /v1/messages` and lists via new `GET /v1/messages?agentId=&teamId=&limit=` over the existing D1 `messages` table; second-client delivery polls the list (live `/v1/sessions/ws` subscription stays a Later item); `botbox msg` interops unchanged
+- [x] Agent messages in the shell: `agent_msg` renders in the chat stream; Messages drawer (from/to/body, From defaults to the selected agent and To to the other) sends via `POST /v1/messages` and lists via new `GET /v1/messages?agentId=&teamId=&limit=` over the existing D1 `messages` table; second-client delivery now uses the live `/v1/sessions/ws` subscription; `botbox msg` interops unchanged
 - [x] Agent CRUD: `POST/PATCH/DELETE /v1/agents` on the existing `agents` table; Agent settings pane (label, provider profile from `GET /v1/providers`, workspace path) with Add / Save / Remove; strip refreshes from `GET /v1/agents`; Remove stays hidden when only one agent remains
 - [x] Per-turn model override: Model field next to provider chips sends `ChatStreamRequest.model`; stream header shows the resolved id; worker/runner already forwarded it
 - [x] Provider secret + base URL guard: cloud `resolveSecret` allowlist (`OPENAI_API_KEY`, `KILO_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `CUSTOM_API_KEY`); HTTPS or loopback/LAN HTTP base URLs; crafted `RUNNER_TOKEN` / cleartext public hosts fail closed

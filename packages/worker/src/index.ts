@@ -30,11 +30,12 @@ import {
   rememberAgent,
 } from "./agents.ts";
 import {
-  appendChatTurn,
+  appendChatTurnUnlessDuplicate,
   CHAT_TURN_LIMIT_DEFAULT,
   latestUserContent,
   loadChatTurns,
 } from "./chat-turns.ts";
+import { formatSse } from "./event-log.ts";
 import {
   filePutChunkFrames,
   persistFileMeta,
@@ -1585,19 +1586,38 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
     } catch {
       return json({ error: "invalid_team_id" }, { status: 400 });
     }
+    const sessionId = body.sessionId || crypto.randomUUID();
+    const stub = hubStub(env, teamId);
+    const headerLastId = Number(request.headers.get("Last-Event-ID") ?? "");
+    const bodyLastId = typeof body.lastEventId === "number" ? body.lastEventId : 0;
+    const lastEventId =
+      Number.isFinite(headerLastId) && headerLastId > 0
+        ? Math.floor(headerLastId)
+        : Number.isFinite(bodyLastId) && bodyLastId > 0
+          ? Math.floor(bodyLastId)
+          : 0;
+    const resume = body.resume === true || Boolean(request.headers.get("Last-Event-ID")?.trim());
+    if (resume) {
+      try {
+        return await stub.fetch(
+          `https://hub/chat/resume?sessionId=${encodeURIComponent(sessionId)}&after=${lastEventId}`,
+        );
+      } catch {
+        return json({ error: "resume_unavailable" }, { status: 503 });
+      }
+    }
+
     const profile = await resolveProfile(env, body.providerProfileId);
     if (!profile) {
       return json({ error: "unknown_provider" }, { status: 400 });
     }
     const model = body.model || profile.model;
-    const sessionId = body.sessionId || crypto.randomUUID();
     // Runner lives on the team hub; forward + broadcast there (not per-session DO).
-    const stub = hubStub(env, teamId);
 
     const userContent = latestUserContent(body.messages);
     if (userContent) {
       try {
-        await appendChatTurn(env.DB, {
+        await appendChatTurnUnlessDuplicate(env.DB, {
           sessionId,
           agentId: body.agentId,
           teamId,
@@ -1610,6 +1630,8 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
     }
 
     const encoder = new TextEncoder();
+    let clientGone = false;
+    let localEventId = 0;
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         let assistantText = "";
@@ -1619,7 +1641,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
           }
           if (event.type === "done" && assistantText) {
             try {
-              await appendChatTurn(env.DB, {
+              await appendChatTurnUnlessDuplicate(env.DB, {
                 sessionId,
                 agentId: body.agentId,
                 teamId,
@@ -1634,14 +1656,27 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
           if (event.type === "error") {
             assistantText = "";
           }
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          localEventId += 1;
+          let eventId = localEventId;
           try {
-            await stub.fetch("https://hub/broadcast", {
+            const recorded = await stub.fetch("https://hub/broadcast", {
               method: "POST",
               body: JSON.stringify(event),
             });
+            const payload = (await recorded.json()) as { eventId?: unknown };
+            if (typeof payload.eventId === "number" && payload.eventId > 0) {
+              eventId = payload.eventId;
+              localEventId = eventId;
+            }
           } catch {
             /* hub optional in unit tests */
+          }
+          if (!clientGone) {
+            try {
+              controller.enqueue(encoder.encode(formatSse(eventId, event)));
+            } catch {
+              clientGone = true;
+            }
           }
         };
 
@@ -1667,7 +1702,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
                 code: "runner_unavailable",
                 message: "runner not connected",
               });
-              controller.close();
+              if (!clientGone) controller.close();
               return;
             }
             await send({
@@ -1676,7 +1711,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
               status: "connected",
               detail: "forwarded",
             });
-            controller.close();
+            if (!clientGone) controller.close();
             return;
           } catch (err) {
             await send({
@@ -1686,7 +1721,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
               code: "runner_error",
               message: err instanceof Error ? err.message : "runner error",
             });
-            controller.close();
+            if (!clientGone) controller.close();
             return;
           }
         }
@@ -1699,7 +1734,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
             code: "rejected_base_url",
             message: "cloud base URL must be https or a loopback/LAN http host",
           });
-          controller.close();
+          if (!clientGone) controller.close();
           return;
         }
         if (!isCloudProviderSecretName(profile.secretName)) {
@@ -1710,7 +1745,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
             code: "rejected_secret",
             message: "secret name is not an allowed provider key",
           });
-          controller.close();
+          if (!clientGone) controller.close();
           return;
         }
 
@@ -1723,7 +1758,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
             code: "missing_secret",
             message: `secret ${profile.secretName || "(unnamed)"} is not set`,
           });
-          controller.close();
+          if (!clientGone) controller.close();
           return;
         }
 
@@ -1736,7 +1771,10 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
           agentId: body.agentId,
           onEvent: send,
         });
-        controller.close();
+        if (!clientGone) controller.close();
+      },
+      cancel() {
+        clientGone = true;
       },
     });
 

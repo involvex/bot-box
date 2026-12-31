@@ -72,6 +72,47 @@ export async function appendChatTurn(
   };
 }
 
+/** Last persisted turn for a session, or null when the session is empty. */
+export async function loadLastChatTurn(
+  db: D1Database,
+  sessionId: string,
+): Promise<ChatMessage | null> {
+  const sid = sessionId.trim();
+  if (!sid) return null;
+  const row = await db
+    .prepare(
+      `SELECT role, content FROM chat_turns
+       WHERE session_id = ?
+       ORDER BY seq DESC
+       LIMIT 1`,
+    )
+    .bind(sid)
+    .first<{ role: string; content: string }>();
+  if (!row || !isChatTurnRole(row.role)) return null;
+  return { role: row.role, content: row.content ?? "" };
+}
+
+/**
+ * Append unless the last turn is already the same role + content.
+ * A dropped stream retry re-POSTs the same user text; a second `done` must not
+ * write the assistant twice. A later identical prompt still appends after an
+ * assistant turn.
+ */
+export async function appendChatTurnUnlessDuplicate(
+  db: D1Database,
+  input: AppendChatTurnInput,
+): Promise<ChatTurnRow | null> {
+  try {
+    const last = await loadLastChatTurn(db, input.sessionId);
+    if (last && last.role === input.role && last.content === input.content) {
+      return null;
+    }
+  } catch {
+    /* D1 optional in unit tests */
+  }
+  return appendChatTurn(db, input);
+}
+
 export async function loadChatTurns(
   db: D1Database,
   sessionId: string,

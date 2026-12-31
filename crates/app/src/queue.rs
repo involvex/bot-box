@@ -1,7 +1,7 @@
 //! Approval queue over the worker (`GET /v1/queues`, approve/reject).
 //!
-//! Live `queue_status` events still arrive on the chat SSE stream. The list
-//! endpoint reloads pending items after startup, team switch, and screen change.
+//! Live `queue_status` events arrive on `/v1/sessions/ws`. The list endpoint
+//! reloads pending items after startup, team switch, screen change, and WS reconnect.
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};

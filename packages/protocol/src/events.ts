@@ -114,6 +114,10 @@ export type ChatStreamRequest = {
   model?: string;
   /** SessionHub / runner team (default `global`). */
   teamId?: string;
+  /** Replay an in-flight turn from SessionHub instead of starting a new provider call. */
+  resume?: boolean;
+  /** Last SSE event id received by the client (`Last-Event-ID`). */
+  lastEventId?: number;
 };
 
 export type PairingChallenge = {
