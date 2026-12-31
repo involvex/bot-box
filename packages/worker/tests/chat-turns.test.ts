@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { appendChatTurn, latestUserContent, loadChatTurns } from "../src/chat-turns.ts";
+import {
+  appendChatTurn,
+  appendChatTurnUnlessDuplicate,
+  latestUserContent,
+  loadChatTurns,
+} from "../src/chat-turns.ts";
 import worker, { type Env } from "../src/index.ts";
 import type { ChatMessage } from "@botbox/protocol";
 
@@ -45,6 +50,42 @@ describe("chat-turns helpers", () => {
     ];
     expect(latestUserContent(messages)).toBe("second");
     expect(latestUserContent([])).toBeNull();
+  });
+
+  test("duplicate last turn is not appended again", async () => {
+    const db = fakeD1();
+    await appendChatTurn(db, {
+      sessionId: "ses_agent_1",
+      agentId: "agent_1",
+      role: "user",
+      content: "hello",
+    });
+    const skipped = await appendChatTurnUnlessDuplicate(db, {
+      sessionId: "ses_agent_1",
+      agentId: "agent_1",
+      role: "user",
+      content: "hello",
+    });
+    expect(skipped).toBeNull();
+    await appendChatTurn(db, {
+      sessionId: "ses_agent_1",
+      agentId: "agent_1",
+      role: "assistant",
+      content: "hi",
+    });
+    const again = await appendChatTurnUnlessDuplicate(db, {
+      sessionId: "ses_agent_1",
+      agentId: "agent_1",
+      role: "user",
+      content: "hello",
+    });
+    expect(again?.seq).toBe(3);
+    const turns = await loadChatTurns(db, "ses_agent_1");
+    expect(turns).toEqual([
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "hello" },
+    ]);
   });
 });
 
@@ -107,6 +148,31 @@ describe("POST /v1/chat/stream persists the user turn", () => {
     const turns = await loadChatTurns(db, "ses_agent_1");
     expect(turns).toEqual([{ role: "user", content: "second" }]);
   });
+
+  test("retry with the same user text does not append a second turn", async () => {
+    const db = fakeD1();
+    const env = fakeEnv(db);
+    const body = JSON.stringify({
+      sessionId: "ses_agent_1",
+      agentId: "agent_1",
+      providerProfileId: "profile_openai",
+      teamId: "global",
+      messages: [{ role: "user", content: "hello" }],
+    });
+    const first = await worker.fetch(
+      new Request("https://worker.test/v1/chat/stream", { method: "POST", body }),
+      env,
+    );
+    expect(first.status).toBe(200);
+    expect(await first.text()).toContain("missing_secret");
+    const second = await worker.fetch(
+      new Request("https://worker.test/v1/chat/stream", { method: "POST", body }),
+      env,
+    );
+    expect(second.status).toBe(200);
+    const turns = await loadChatTurns(db, "ses_agent_1");
+    expect(turns).toEqual([{ role: "user", content: "hello" }]);
+  });
 });
 
 type Row = {
@@ -134,6 +200,13 @@ function fakeD1(): D1Database {
                   .filter((row) => row.session_id === sessionId)
                   .reduce((max, row) => Math.max(max, row.seq), 0);
                 return { maxSeq } as T;
+              }
+              if (sql.includes("FROM chat_turns") && sql.includes("LIMIT 1")) {
+                const sessionId = String(args[0] ?? "");
+                const last = rows
+                  .filter((row) => row.session_id === sessionId)
+                  .sort((a, b) => b.seq - a.seq)[0];
+                return last ? ({ role: last.role, content: last.content } as T) : null;
               }
               return null;
             },

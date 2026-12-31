@@ -111,6 +111,85 @@ async function fetchJson<T>(
   return { status: res.status, body };
 }
 
+function waitForOpen(ws: WebSocket, label: string, deadline: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`${label} open timed out`)),
+      Math.max(1, deadline - Date.now()),
+    );
+    ws.addEventListener("open", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    ws.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(new Error(`${label} failed to open`));
+    });
+  });
+}
+
+function waitForAgentMsg(
+  ws: WebSocket,
+  body: string,
+  label: string,
+  deadline: number,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`${label} missed agent_msg`)),
+      Math.max(1, deadline - Date.now()),
+    );
+    ws.addEventListener("message", (event) => {
+      try {
+        const parsed = JSON.parse(String(event.data)) as { type?: string; body?: string };
+        if (parsed.type === "agent_msg" && parsed.body === body) {
+          clearTimeout(timer);
+          resolve();
+        }
+      } catch {
+        /* ignore non-json frames */
+      }
+    });
+  });
+}
+
+async function assertTwoClientsSeeAgentMsg(deadline: number) {
+  const url = `ws://127.0.0.1:${PORT}/v1/sessions/ws?team=${encodeURIComponent(TEAM_ID)}`;
+  const first = new WebSocket(url);
+  const second = new WebSocket(url);
+  try {
+    await Promise.all([
+      waitForOpen(first, "ws-a", deadline),
+      waitForOpen(second, "ws-b", deadline),
+    ]);
+    const body = "smoke-live-ws";
+    const seen = Promise.all([
+      waitForAgentMsg(first, body, "ws-a", deadline),
+      waitForAgentMsg(second, body, "ws-b", deadline),
+    ]);
+    const posted = await fetchJson<{ type?: string; body?: string }>("/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        fromAgentId: "agent_1",
+        toAgentId: "agent_2",
+        body,
+        teamId: TEAM_ID,
+      }),
+    });
+    if (posted.status !== 201) {
+      fail(`live ws message post failed: HTTP ${posted.status} ${JSON.stringify(posted.body)}`);
+    }
+    await seen;
+    log("live ws ok (two clients saw agent_msg)");
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  } finally {
+    first.close();
+    second.close();
+  }
+}
+
 const AGENT_ID = "agent_1";
 const SMOKE_FILE = "smoke-upload.txt";
 const SMOKE_TEXT = "hybrid-smoke workspace put";
@@ -325,7 +404,8 @@ async function main() {
   }
   log(`rm ok (${SMOKE_FILE} gone)`);
 
-  log("ok — health + runner + workspace put/list/read/mkdir/rm/base64");
+  await assertTwoClientsSeeAgentMsg(deadline);
+  log("ok — health + runner + workspace put/list/read/mkdir/rm/base64 + live ws");
   cleanup();
   process.exit(0);
 }

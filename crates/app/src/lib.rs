@@ -3,6 +3,7 @@
 mod agents;
 mod avatar;
 mod files;
+mod live;
 mod marketplace;
 mod messages;
 mod pairing_browser;
@@ -311,6 +312,7 @@ pub fn init_state() -> State {
 
 fn setup(state: &mut State, waker: rune::Waker) {
     stream::install_waker(state, waker.clone());
+    live::install_waker(waker.clone());
     marketplace::install_waker(waker.clone());
     queue::install_waker(waker.clone());
     messages::install_waker(waker.clone());
@@ -324,9 +326,11 @@ fn setup(state: &mut State, waker: rune::Waker) {
     status::refresh(state);
     settings::refresh(state);
     stream::resume_session(state);
+    live::sync(state);
 }
 
 fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
+    live::sync(state);
     let a = stream::poll(state, now, tx);
     let b = marketplace::poll(state);
     let c = queue::poll(state);
@@ -338,7 +342,8 @@ fn poll(state: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
     let i = status::poll(state);
     let j = settings::poll(state);
     let k = avatar::poll(state, now, tx);
-    a || b || c || d || e || f || g || h || i || j || k
+    let l = live::poll(state);
+    a || b || c || d || e || f || g || h || i || j || k || l
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {

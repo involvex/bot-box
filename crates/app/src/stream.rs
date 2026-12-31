@@ -608,32 +608,28 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
             body,
             created_at,
         } => {
-            push_line(
-                state,
-                &format!("[msg {from_agent_id} → {to_agent_id}] {body}"),
-            );
-            if !state
+            if state
                 .messages_items
                 .iter()
                 .any(|item| item.message_id == *message_id)
             {
-                state.messages_items.insert(
-                    0,
-                    crate::messages::MessageEntry {
-                        message_id: message_id.clone(),
-                        from_agent_id: from_agent_id.clone(),
-                        to_agent_id: to_agent_id.clone(),
-                        body: body.clone(),
-                        created_at: created_at.clone(),
-                    },
-                );
-                crate::avatar::stamp_gesture(
-                    state,
-                    crate::avatar::Gesture::Glance,
-                    to_agent_id,
-                    0.7,
-                );
+                return;
             }
+            push_line(
+                state,
+                &format!("[msg {from_agent_id} → {to_agent_id}] {body}"),
+            );
+            state.messages_items.insert(
+                0,
+                crate::messages::MessageEntry {
+                    message_id: message_id.clone(),
+                    from_agent_id: from_agent_id.clone(),
+                    to_agent_id: to_agent_id.clone(),
+                    body: body.clone(),
+                    created_at: created_at.clone(),
+                },
+            );
+            crate::avatar::stamp_gesture(state, crate::avatar::Gesture::Glance, to_agent_id, 0.7);
         }
         BotBoxEvent::FileChunk { .. } => {}
     }
@@ -642,6 +638,8 @@ pub fn apply_event(state: &mut State, event: &BotBoxEvent) {
 pub struct SseParser {
     pending: Vec<u8>,
     data: String,
+    event_id: Option<u64>,
+    last_id: u64,
 }
 
 impl SseParser {
@@ -649,10 +647,16 @@ impl SseParser {
         Self {
             pending: Vec::new(),
             data: String::new(),
+            event_id: None,
+            last_id: 0,
         }
     }
 
-    pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
+    pub fn last_id(&self) -> u64 {
+        self.last_id
+    }
+
+    pub fn push_with_ids(&mut self, chunk: &[u8]) -> Vec<(u64, String)> {
         self.pending.extend_from_slice(chunk);
         let mut out = Vec::new();
         loop {
@@ -668,13 +672,23 @@ impl SseParser {
             }
             if line.is_empty() {
                 if !self.data.is_empty() {
-                    out.push(std::mem::take(&mut self.data));
+                    let id = self.event_id.take().unwrap_or(self.last_id);
+                    if id > 0 {
+                        self.last_id = id;
+                    }
+                    out.push((id, std::mem::take(&mut self.data)));
+                } else {
+                    self.event_id = None;
                 }
                 continue;
             }
             let Ok(text) = std::str::from_utf8(&line) else {
                 continue;
             };
+            if let Some(rest) = text.strip_prefix("id:") {
+                self.event_id = rest.trim().parse().ok();
+                continue;
+            }
             if let Some(rest) = text.strip_prefix("data:") {
                 if !self.data.is_empty() {
                     self.data.push('\n');
@@ -825,6 +839,24 @@ fn note(item: LiveNote) {
     }
 }
 
+const SSE_MAX_ATTEMPTS: u32 = 4;
+
+fn sse_backoff(attempt: u32) -> Duration {
+    let shift = attempt.saturating_sub(1).min(4);
+    let ms = 200u64.saturating_mul(1 << shift).min(2_000);
+    Duration::from_millis(ms)
+}
+
+fn sse_fatal(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains(" 400")
+        || lower.contains(" 401")
+        || lower.contains(" 403")
+        || lower.contains(" 404")
+        || lower.contains("unknown_provider")
+        || lower.contains("invalid_team_id")
+}
+
 fn run_sse(endpoint: WorkerEndpoint, body: String, custom_save: Option<String>) {
     if let Some(profile_body) = custom_save {
         if let Err(message) = post_provider_profile(&endpoint, profile_body.as_bytes()) {
@@ -833,10 +865,50 @@ fn run_sse(endpoint: WorkerEndpoint, body: String, custom_save: Option<String>) 
             return;
         }
     }
-    if let Err(message) = post_sse(&endpoint, body.as_bytes()) {
-        note(LiveNote::Failed(message));
+    let mut last_id = 0u64;
+    let mut started = false;
+    let mut terminal = false;
+    let mut last_err: Option<String> = None;
+    for attempt in 1..=SSE_MAX_ATTEMPTS {
+        if attempt > 1 {
+            std::thread::sleep(sse_backoff(attempt - 1));
+        }
+        match post_sse(&endpoint, &body, last_id, started) {
+            Ok(outcome) => {
+                last_id = outcome.last_id.max(last_id);
+                started = started || outcome.started;
+                if outcome.saw_terminal {
+                    terminal = true;
+                    last_err = None;
+                    break;
+                }
+                if outcome.closed_cleanly {
+                    last_err = None;
+                    break;
+                }
+                last_err = Some("stream dropped".into());
+            }
+            Err(message) => {
+                last_err = Some(message.clone());
+                if sse_fatal(&message) {
+                    break;
+                }
+            }
+        }
+    }
+    if !terminal {
+        if let Some(message) = last_err {
+            note(LiveNote::Failed(message));
+        }
     }
     note(LiveNote::End);
+}
+
+struct SseOutcome {
+    last_id: u64,
+    started: bool,
+    saw_terminal: bool,
+    closed_cleanly: bool,
 }
 
 fn post_provider_profile(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
@@ -897,7 +969,29 @@ fn post_provider_profile(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), S
     Ok(())
 }
 
-fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
+fn resume_body(body: &str, last_id: u64) -> String {
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return body.to_string();
+    };
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("resume".into(), serde_json::Value::Bool(true));
+        obj.insert("lastEventId".into(), serde_json::Value::from(last_id));
+    }
+    value.to_string()
+}
+
+fn post_sse(
+    endpoint: &WorkerEndpoint,
+    body: &str,
+    last_id: u64,
+    resume: bool,
+) -> Result<SseOutcome, String> {
+    let payload = if resume {
+        resume_body(body, last_id)
+    } else {
+        body.to_string()
+    };
+    let bytes = payload.as_bytes();
     let addr = format!("{}:{}", endpoint.host, endpoint.port);
     let mut targets = addr.to_socket_addrs().map_err(|err| err.to_string())?;
     let target = targets.next().ok_or("worker address did not resolve")?;
@@ -911,14 +1005,19 @@ fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
         .map_err(|err| err.to_string())?;
 
     let host_header = format!("{}:{}", endpoint.host, endpoint.port);
+    let last_header = if resume {
+        format!("Last-Event-ID: {last_id}\r\n")
+    } else {
+        String::new()
+    };
     let header = format!(
-        "POST /v1/chat/stream HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nAccept: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
+        "POST /v1/chat/stream HTTP/1.1\r\nHost: {host_header}\r\nContent-Type: application/json\r\nAccept: text/event-stream\r\n{last_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
     );
     stream
         .write_all(header.as_bytes())
         .map_err(|err| err.to_string())?;
-    stream.write_all(body).map_err(|err| err.to_string())?;
+    stream.write_all(bytes).map_err(|err| err.to_string())?;
 
     let mut raw = Vec::new();
     read_until_headers(&mut stream, &mut raw)?;
@@ -933,22 +1032,33 @@ fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
         .contains("transfer-encoding: chunked");
     raw.drain(..header_end + 4);
     let mut parser = SseParser::new();
-    let mut emit = |bytes: &[u8]| {
-        for payload in parser.push(bytes) {
+    if last_id > 0 {
+        parser.last_id = last_id;
+    }
+    let mut saw_terminal = false;
+    let mut emit = |chunk: &[u8]| {
+        for (_, payload) in parser.push_with_ids(chunk) {
             if let Ok(event) = serde_json::from_str::<BotBoxEvent>(&payload) {
+                if matches!(event, BotBoxEvent::Done { .. } | BotBoxEvent::Error { .. }) {
+                    saw_terminal = true;
+                }
                 note(LiveNote::Event(event));
             }
         }
     };
+    let mut closed_cleanly = false;
     if chunked {
         loop {
-            let (bytes, done) = drain_chunked(&mut raw)?;
-            emit(&bytes);
+            let (piece, done) = drain_chunked(&mut raw)?;
+            emit(&piece);
             if done {
+                closed_cleanly = true;
                 break;
             }
-            if !read_some(&mut stream, &mut raw)? {
-                break;
+            match read_some(&mut stream, &mut raw) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(err) => return Err(err),
             }
         }
     } else {
@@ -957,7 +1067,10 @@ fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
         let mut buf = [0u8; 4096];
         loop {
             match stream.read(&mut buf) {
-                Ok(0) => break,
+                Ok(0) => {
+                    closed_cleanly = true;
+                    break;
+                }
                 Ok(n) => emit(&buf[..n]),
                 Err(err)
                     if err.kind() == std::io::ErrorKind::WouldBlock
@@ -969,7 +1082,12 @@ fn post_sse(endpoint: &WorkerEndpoint, body: &[u8]) -> Result<(), String> {
             }
         }
     }
-    Ok(())
+    Ok(SseOutcome {
+        last_id: parser.last_id(),
+        started: true,
+        saw_terminal,
+        closed_cleanly,
+    })
 }
 
 fn read_until_headers(stream: &mut TcpStream, raw: &mut Vec<u8>) -> Result<(), String> {
@@ -1063,12 +1181,44 @@ mod tests {
         let mut parser = SseParser::new();
         let raw = "data: {\"type\":\"delta\"}\n\ndata: {\"type\":\"done\"}\n\n";
         assert_eq!(
-            parser.push(raw.as_bytes()),
+            parser
+                .push_with_ids(raw.as_bytes())
+                .into_iter()
+                .map(|(_, payload)| payload)
+                .collect::<Vec<_>>(),
             vec![
                 "{\"type\":\"delta\"}".to_string(),
                 "{\"type\":\"done\"}".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn sse_parser_tracks_event_ids() {
+        let mut parser = SseParser::new();
+        let raw = "id: 4\ndata: {\"type\":\"delta\"}\n\nid: 5\ndata: {\"type\":\"done\"}\n\n";
+        let events = parser.push_with_ids(raw.as_bytes());
+        assert_eq!(events[0].0, 4);
+        assert_eq!(events[1].0, 5);
+        assert_eq!(parser.last_id(), 5);
+    }
+
+    #[test]
+    fn sse_backoff_grows_then_caps() {
+        assert_eq!(sse_backoff(1), Duration::from_millis(200));
+        assert_eq!(sse_backoff(2), Duration::from_millis(400));
+        assert_eq!(sse_backoff(8), Duration::from_millis(2_000));
+    }
+
+    #[test]
+    fn resume_body_marks_retry_without_dropping_session() {
+        let raw = resume_body(
+            r#"{"sessionId":"ses_agent_1","agentId":"agent_1","messages":[]}"#,
+            9,
+        );
+        assert!(raw.contains("\"resume\":true"));
+        assert!(raw.contains("\"lastEventId\":9"));
+        assert!(raw.contains("ses_agent_1"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Agent-to-agent messages over the worker (`GET`/`POST /v1/messages`).
 //!
-//! The worker persists to D1 and broadcasts `agent_msg` to WS clients; the
-//! shell has no WS client yet (Later item), so it polls the list endpoint.
+//! The worker persists to D1 and broadcasts `agent_msg` to WS clients. The shell
+//! applies those live events and still lists on drawer open / reconnect.
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
