@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   appendChatTurn,
   appendChatTurnUnlessDuplicate,
+  deleteChatSession,
   latestUserContent,
+  listChatSessions,
   loadChatTurns,
 } from "../src/chat-turns.ts";
 import worker, { type Env } from "../src/index.ts";
@@ -121,6 +123,90 @@ describe("GET /v1/sessions/:id/turns", () => {
   });
 });
 
+describe("GET /v1/sessions", () => {
+  test("lists sessions for an agent with preview and counts", async () => {
+    const db = fakeD1();
+    await appendChatTurn(db, {
+      sessionId: "ses_agent_1",
+      agentId: "agent_1",
+      teamId: "global",
+      role: "user",
+      content: "hello from default",
+    });
+    await appendChatTurn(db, {
+      sessionId: "ses_agent_1",
+      agentId: "agent_1",
+      role: "assistant",
+      content: "hi",
+    });
+    await appendChatTurn(db, {
+      sessionId: "ses_agent_1_2",
+      agentId: "agent_1",
+      role: "user",
+      content: "later chat",
+    });
+    await appendChatTurn(db, {
+      sessionId: "ses_agent_2",
+      agentId: "agent_2",
+      role: "user",
+      content: "other agent",
+    });
+    const listed = await listChatSessions(db, { agentId: "agent_1", teamId: "global" });
+    expect(listed.map((item) => item.sessionId).sort()).toEqual(["ses_agent_1", "ses_agent_1_2"]);
+    const first = listed.find((item) => item.sessionId === "ses_agent_1");
+    expect(first).toMatchObject({
+      agentId: "agent_1",
+      teamId: "global",
+      turnCount: 2,
+      preview: "hello from default",
+    });
+
+    const env = fakeEnv(db);
+    const res = await worker.fetch(
+      new Request("https://worker.test/v1/sessions?agentId=agent_1&teamId=global&limit=50"),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: Array<{ sessionId: string; preview: string }> };
+    expect(body.items.map((item) => item.sessionId).sort()).toEqual([
+      "ses_agent_1",
+      "ses_agent_1_2",
+    ]);
+    expect(body.items.some((item) => item.preview === "later chat")).toBe(true);
+  });
+});
+
+describe("DELETE /v1/sessions/:id", () => {
+  test("removes persisted turns and 404s when missing", async () => {
+    const db = fakeD1();
+    await appendChatTurn(db, {
+      sessionId: "ses_agent_1",
+      agentId: "agent_1",
+      role: "user",
+      content: "hello",
+    });
+    const env = fakeEnv(db);
+    const missing = await worker.fetch(
+      new Request("https://worker.test/v1/sessions/ses_missing", { method: "DELETE" }),
+      env,
+    );
+    expect(missing.status).toBe(404);
+
+    const deleted = await worker.fetch(
+      new Request("https://worker.test/v1/sessions/ses_agent_1", { method: "DELETE" }),
+      env,
+    );
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toEqual({
+      ok: true,
+      sessionId: "ses_agent_1",
+      deleted: 1,
+    });
+    expect(await loadChatTurns(db, "ses_agent_1")).toEqual([]);
+    expect(await deleteChatSession(db, "ses_agent_1")).toBe(0);
+  });
+});
+
 describe("POST /v1/chat/stream persists the user turn", () => {
   test("appends only the latest user message before streaming", async () => {
     const db = fakeD1();
@@ -201,6 +287,17 @@ function fakeD1(): D1Database {
                   .reduce((max, row) => Math.max(max, row.seq), 0);
                 return { maxSeq } as T;
               }
+              if (sql.includes("COUNT(*)") && sql.includes("session_id")) {
+                const sessionId = String(args[0] ?? "");
+                return { n: rows.filter((row) => row.session_id === sessionId).length } as T;
+              }
+              if (sql.includes("role = 'user'") && sql.includes("LIMIT 1")) {
+                const sessionId = String(args[0] ?? "");
+                const firstUser = rows
+                  .filter((row) => row.session_id === sessionId && row.role === "user")
+                  .sort((a, b) => a.seq - b.seq)[0];
+                return firstUser ? ({ content: firstUser.content } as T) : null;
+              }
               if (sql.includes("FROM chat_turns") && sql.includes("LIMIT 1")) {
                 const sessionId = String(args[0] ?? "");
                 const last = rows
@@ -223,9 +320,44 @@ function fakeD1(): D1Database {
                   created_at: String(args[7]),
                 });
               }
+              if (sql.includes("DELETE FROM chat_turns")) {
+                const sessionId = String(args[0] ?? "");
+                for (let i = rows.length - 1; i >= 0; i--) {
+                  if (rows[i]!.session_id === sessionId) rows.splice(i, 1);
+                }
+              }
               return { success: true };
             },
             async all<T>() {
+              if (sql.includes("GROUP BY session_id")) {
+                const hasAgent = sql.includes("agent_id = ?");
+                const agentId = hasAgent ? String(args[0] ?? "") : "";
+                const teamId = String(args[hasAgent ? 1 : 0] ?? "global");
+                const limit = Number(args[hasAgent ? 2 : 1] ?? 50);
+                const grouped = new Map<string, Row[]>();
+                for (const row of rows) {
+                  if (row.team_id !== teamId) continue;
+                  if (hasAgent && row.agent_id !== agentId) continue;
+                  const bucket = grouped.get(row.session_id) ?? [];
+                  bucket.push(row);
+                  grouped.set(row.session_id, bucket);
+                }
+                const matched = [...grouped.entries()]
+                  .map(([sessionId, bucket]) => {
+                    const times = bucket.map((row) => row.created_at).sort();
+                    return {
+                      sessionId,
+                      agentId: bucket[0]!.agent_id,
+                      teamId: bucket[0]!.team_id,
+                      turnCount: bucket.length,
+                      startedAt: times[0] ?? "",
+                      lastActivityAt: times[times.length - 1] ?? "",
+                    };
+                  })
+                  .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
+                  .slice(0, limit);
+                return { results: matched as T[] };
+              }
               if (sql.includes("FROM chat_turns") && sql.includes("ORDER BY seq DESC")) {
                 const sessionId = String(args[0] ?? "");
                 const limit = Number(args[1] ?? 40);

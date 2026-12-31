@@ -2,8 +2,8 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rune::{Tx, Waker};
@@ -19,12 +19,14 @@ struct Inbox {
     notes: Vec<LiveNote>,
     waker: Option<Waker>,
     resume_busy: bool,
+    resume_session_id: String,
 }
 
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     notes: Vec::new(),
     waker: None,
     resume_busy: false,
+    resume_session_id: String::new(),
 });
 
 enum LiveNote {
@@ -54,11 +56,16 @@ pub fn poll(state: &mut State, _now: f64, _tx: &mut Tx) -> bool {
     let notes = match INBOX.lock() {
         Ok(mut inbox) => {
             let notes = std::mem::take(&mut inbox.notes);
-            if notes
-                .iter()
-                .any(|note| matches!(note, LiveNote::Resumed { .. } | LiveNote::ResumeFailed(_)))
-            {
-                inbox.resume_busy = false;
+            for note in &notes {
+                match note {
+                    LiveNote::Resumed { session_id, .. }
+                        if session_id == &inbox.resume_session_id =>
+                    {
+                        inbox.resume_busy = false;
+                    }
+                    LiveNote::ResumeFailed(_) => inbox.resume_busy = false,
+                    _ => {}
+                }
             }
             notes
         }
@@ -305,6 +312,7 @@ pub fn select_agent(state: &mut State, index: usize) {
     state.avatar_tool = None;
     state.avatar_error_agent = None;
     resume_session(state);
+    crate::sessions::refresh(state);
 }
 
 /// Start a blank chat: mint a fresh `sessionId` and clear the in-memory stream.
@@ -325,17 +333,39 @@ pub fn new_chat(state: &mut State) {
     state.screen = 0;
 }
 
+/// Reopen a persisted session for the selected agent and reload its turns.
+pub fn switch_session(state: &mut State, session_id: String) {
+    let agent_id = state
+        .agents
+        .get(state.agent_index)
+        .map(|agent| agent.id.as_str())
+        .unwrap_or("agent_1");
+    if !session_belongs_to_agent(&session_id, agent_id) {
+        state.status_line = "That session belongs to another agent".into();
+        return;
+    }
+    state.session_id = session_id;
+    state.chat_history.clear();
+    state.turn_assistant.clear();
+    state.stream.clear();
+    state.streaming = false;
+    state.avatar_tool = None;
+    state.avatar_error_agent = None;
+    state.screen = 0;
+    resume_session(state);
+}
+
 pub fn resume_session(state: &mut State) {
     sync_session_id(state);
-    if resume_busy() {
+    let session_id = state.session_id.clone();
+    if resume_busy_for(&session_id) {
         return;
     }
     let endpoint = match parse_worker_url(&state.worker_url) {
         Ok(endpoint) => endpoint,
         Err(_) => return,
     };
-    let session_id = state.session_id.clone();
-    set_resume_busy(true);
+    set_resume_busy(true, &session_id);
     std::thread::spawn(move || {
         let path = format!(
             "/v1/sessions/{}/turns?limit={}",
@@ -444,13 +474,21 @@ fn trim_chat_history(state: &mut State) {
     }
 }
 
-fn resume_busy() -> bool {
-    INBOX.lock().map(|inbox| inbox.resume_busy).unwrap_or(true)
+fn resume_busy_for(session_id: &str) -> bool {
+    INBOX
+        .lock()
+        .map(|inbox| inbox.resume_busy && inbox.resume_session_id == session_id)
+        .unwrap_or(true)
 }
 
-fn set_resume_busy(busy: bool) {
+fn set_resume_busy(busy: bool, session_id: &str) {
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.resume_busy = busy;
+        inbox.resume_session_id = if busy {
+            session_id.to_string()
+        } else {
+            String::new()
+        };
     }
 }
 
@@ -1475,6 +1513,32 @@ mod tests {
 
         select_agent(&mut state, 0);
         assert_eq!(state.session_id, "ses_agent_1");
+    }
+
+    #[test]
+    fn switch_session_keeps_picked_id_and_clears_memory() {
+        let mut state = State::default();
+        state.worker_url = "http://example.com".into();
+        state.stream = "You: old\n".into();
+        state.chat_history.push(ChatTurn {
+            role: "user".into(),
+            content: "old".into(),
+        });
+        switch_session(&mut state, "ses_agent_1_42".into());
+        assert_eq!(state.session_id, "ses_agent_1_42");
+        assert!(state.stream.is_empty());
+        assert!(state.chat_history.is_empty());
+        assert_eq!(state.screen, 0);
+    }
+
+    #[test]
+    fn switch_session_ignores_another_agents_id() {
+        let mut state = State::default();
+        state.worker_url = "http://example.com".into();
+        let previous = state.session_id.clone();
+        switch_session(&mut state, "ses_agent_2".into());
+        assert_eq!(state.session_id, previous);
+        assert!(state.status_line.contains("another agent"));
     }
 
     #[test]

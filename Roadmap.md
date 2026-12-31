@@ -4,17 +4,15 @@ Scope: keep every item shippable with the current hybrid cut (Cloudflare Worker 
 
 ## Now
 
-The stabilize cut landed. Promote from Later when the next ship starts.
+The session-list + chat-smoke cut landed. Promote from Later when the next ship starts.
 
 ## Later
 
 Useful, still local-first; land after the Now cut settles.
 
-- [ ] **Session list UI** — list persisted sessions per agent (after the Now persistence item), switch/resume, and delete. Done when a workspace restart shows the same session list.
 - [ ] **Attachment upload from phone** — pick an image/small file and push it through the existing chunked `POST /v1/files` path (48 KiB frames, 32 MiB cap). Done when the byte lands in the runner workspace and `file_meta` matches its hash.
 - [ ] **Marketplace detail view** — show instructions / package files before install and filter listings by category or slug. Done when a plugin's file list is visible without installing.
 - [ ] **Runner diagnostics pane** — surface runner id, last status change, and pending RPC count in the shell via `GET /v1/teams/:id`. Done when a disconnect reason is visible without reading logs.
-- [ ] **Smoke: both chat routes** — extend `bun run smoke` with a stub OpenAI-compatible endpoint for the cloud route and a fake local provider for the runner route; assert `delta` → `done`. Done when smoke covers health, runner, workspace, and chat.
 - [ ] **Runner container image** — publish a small image for `packages/runner` with `BOTBOX_WORKER_URL`, `BOTBOX_TEAM_ID`, `BOTBOX_RUNNER_TOKEN` documented. Done when `docker run` connects as a team runner.
 - [ ] **Markdown stream rendering** — render headings, code blocks, and links in the Rune stream instead of plain text, keeping tool-call lines distinct. Done when a fenced code sample is readable on desktop and phone.
 - [ ] **CLI shell completions** — generate completions for `botbox` commands and `--json`/`--team` flags. Done when completions work for the documented commands.
@@ -53,6 +51,7 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 - [ ] Share per-turn model override: free announcement draft in SHARE.md
 - [ ] Share stabilize local stack + Settings: free announcement draft in SHARE.md
 - [ ] Share live updates + SSE reconnect: free announcement draft in SHARE.md
+- [ ] Share session list + chat-route smoke: free announcement draft in SHARE.md
 
 ## Blocked
 
@@ -61,6 +60,8 @@ Ship note first; drafts live in [SHARE.md](SHARE.md). Pick one free channel per 
 
 ## Done
 
+- [x] Session list UI: `GET /v1/sessions?agentId=&teamId=` lists persisted sessions; the shell drawer switches/resumes and deletes; a restart shows the same list. `DELETE /v1/sessions/:id` removes that session's turns.
+- [x] Smoke: both chat routes: `bun run smoke` hits a loopback OpenAI-compatible stub for the cloud SSE route and a fake `BOTBOX_CLI_PROVIDER` for the runner WS route, asserting `delta` → `done`.
 - [x] Live updates + SSE reconnect: the shell subscribes to `/v1/sessions/ws` for queue, agent, file, and runner events; chat SSE retries with bounded backoff and `Last-Event-ID` resume; duplicate user/assistant turns are skipped on retry. `bun run smoke` asserts two WS clients see the same `agent_msg`.
 - [x] Animated agent avatars: sidebar and chat header show sleep, thinking, speaking, tool work, and pending-approval moods (#36)
 - [x] Stabilize local stack, Settings keys, and chat-first shell: pairing CORS, D1 migrate-on-dev/smoke, Kilo builtin fallback (`KILO_API_KEY`), friendly unreachable errors, Settings overlay (set/missing only), compact nav, scrollable transcript, Pair embed fit

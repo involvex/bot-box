@@ -1,6 +1,6 @@
 //! Hot-patchable Bot-Box shell. Prefer editing function bodies under `rune dev`.
 
-use rune::{col, el, row, spacer, text, Cx, El, ScrollSpec, Spring, TextStyle};
+use rune::{Cx, El, ScrollSpec, Spring, TextStyle, col, el, row, spacer, text};
 use rune_kit::{Button, Kit, TextInput};
 
 use crate::State;
@@ -433,11 +433,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     );
 
     let queue_toggle = Button::new(if compact {
-        if s.queue_open {
-            "Hide"
-        } else {
-            "Queue"
-        }
+        if s.queue_open { "Hide" } else { "Queue" }
     } else if s.queue_open {
         "Hide queue"
     } else {
@@ -453,11 +449,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     .key("queue-toggle");
 
     let messages_toggle = Button::new(if compact {
-        if s.messages_open {
-            "Hide"
-        } else {
-            "Msgs"
-        }
+        if s.messages_open { "Hide" } else { "Msgs" }
     } else if s.messages_open {
         "Hide messages"
     } else {
@@ -477,6 +469,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_press(|s: &mut State| crate::stream::new_chat(s))
         .build(&k)
         .key("new-chat");
+
+    let sessions_toggle = Button::new(if compact {
+        if s.sessions_open { "Hide" } else { "Sess" }
+    } else if s.sessions_open {
+        "Hide sessions"
+    } else {
+        "Sessions"
+    })
+    .on_press(|s: &mut State| {
+        s.sessions_open = !s.sessions_open;
+        if s.sessions_open {
+            crate::sessions::refresh(s);
+        }
+    })
+    .build(&k)
+    .key("sessions-toggle");
 
     let send = row()
         .key("send")
@@ -521,6 +529,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .w_full()
                     .gap(8.0)
                     .child(new_chat)
+                    .child(sessions_toggle)
                     .child(queue_toggle)
                     .child(messages_toggle)
                     .child(spacer()),
@@ -540,6 +549,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(worker_badge)
             .child(runner_badge)
             .child(new_chat)
+            .child(sessions_toggle)
             .child(queue_toggle)
             .child(messages_toggle)
             .child(send)
@@ -1532,6 +1542,78 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         el().key("messages-drawer-closed").w(0.0).h_full()
     };
 
+    let sessions_open = if s.sessions_open {
+        let mut drawer = col()
+            .key("sessions-drawer")
+            .w_full()
+            .padding(12.0)
+            .gap(8.0)
+            .fill(k.c.bg_base)
+            .border(1.0, k.c.border_muted)
+            .child(
+                text("Saved sessions")
+                    .font(FONT_UI_SEMIBOLD)
+                    .color(k.c.text_base),
+            )
+            .child(
+                text(s.sessions_status.clone())
+                    .font(FONT_UI)
+                    .color(k.c.text_muted)
+                    .key("sessions-status"),
+            );
+        if s.sessions_items.is_empty() {
+            drawer = drawer.child(
+                text("No saved sessions yet. Send a message to persist a chat.")
+                    .font(FONT_UI)
+                    .color(k.c.text_muted)
+                    .key("sessions-empty"),
+            );
+        } else {
+            for (index, item) in s.sessions_items.iter().enumerate() {
+                let open_id = item.session_id.clone();
+                let delete_id = item.session_id.clone();
+                let active = item.session_id == s.session_id;
+                drawer = drawer.child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            Button::new(&item.line(active))
+                                .on_press(move |st: &mut State| {
+                                    crate::sessions::open(st, open_id.clone())
+                                })
+                                .build(&k)
+                                .key(&format!("session-open-{index}")),
+                        )
+                        .child(
+                            Button::new("Delete")
+                                .on_press(move |st: &mut State| {
+                                    crate::sessions::delete(st, delete_id.clone())
+                                })
+                                .build(&k)
+                                .key(&format!("session-delete-{index}")),
+                        ),
+                );
+            }
+        }
+        drawer = drawer.child(
+            Button::new("Refresh")
+                .on_press(|st: &mut State| crate::sessions::refresh(st))
+                .build(&k)
+                .key("sessions-refresh"),
+        );
+        if compact {
+            drawer.w_full().h(240.0)
+        } else {
+            drawer.w(280.0).h_full()
+        }
+    } else if compact {
+        el().key("sessions-drawer-closed").w_full().h(0.0)
+    } else {
+        el().key("sessions-drawer-closed").w(0.0).h_full()
+    };
+
     let body = if compact {
         let mut agent_strip = row()
             .key("agent-strip")
@@ -1635,6 +1717,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(el().w_full().h(1.0).fill(k.c.border_muted))
             .child(queue_open)
             .child(messages_open)
+            .child(sessions_open)
             .child(main_pane.min_h(0.0))
             .child(el().w_full().h(1.0).fill(k.c.border_muted))
             .child(screen_nav)
@@ -1688,6 +1771,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(main_pane.min_w(0.0))
             .child(queue_open)
             .child(messages_open)
+            .child(sessions_open)
     };
 
     let layer = Vec::new();

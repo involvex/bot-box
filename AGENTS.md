@@ -6,7 +6,7 @@
 - `bun run build` — turbo build (hashes `CARGO_TARGET_DIR`)
 - `bun run build:force` — turbo build with `--force` (skip cache after moving target dir)
 - `bun run check` — turbo `bun check` typecheck across JS packages
-- `bun run smoke` — local hybrid smoke (`cf dev` worker + runner + `/v1/health` + connected team + two-client `/v1/sessions/ws`)
+- `bun run smoke` — local hybrid smoke (`cf dev` worker + runner + `/v1/health` + connected team + two-client `/v1/sessions/ws` + cloud/runner chat)
 - `bun run fmt` / `bun run fmt:check` / `bun run lint` — format via `bunfig.toml` `[fmt]` (`lint` = `fmt --check`; no ESLint yet)
 - `rune check --pins-only` — identical Rune URL + rev (uses `.rune-pin.json` when present)
 - `rune pins sync --rev <sha>` — rewrite Rune pins/patches and write `.rune-pin.json`
@@ -70,11 +70,11 @@
 - This Rune rev uses `.padding(n)` / `.grow(1.0)` / `Cx<State>` (not scaffold `.p` / bare `.grow()`).
 - File bytes move as `file_chunk` events (48 KiB, max 32 MiB). Worker forwards one `file_put_chunk` WS frame per chunk; D1 `file_meta` stores metadata only; the runner workspace holds the bytes.
 - Workspace browser: `GET /v1/workspace/files?agentId=&teamId=&prefix=`, `…/content?name=` (UTF-8 preview default; `encoding=base64` for bytes ≤512 KiB), `POST /v1/workspace/files` (`text` or `dataBase64`, ≤512 KiB), `POST /v1/workspace/mkdir`, and `DELETE /v1/workspace/files?name=` use SessionHub `/runner/rpc` (`file_list` / `file_read` / `file_write` / `file_mkdir` / `file_delete`). Shell Files tab Put / Save / Delete / New folder + `botbox files put --data` / `--sync` / `cat --base64` / `rm` / `mkdir`. Larger uploads stay on chunked `POST /v1/files`. Catalog `GET /v1/files` remains D1 metadata only. Save writes to `BOTBOX_DOWNLOAD_DIR` or `~/BotBox/Downloads` and tries `file://` open.
-- `bun run smoke` asserts health, runner connected, workspace put/list/read/mkdir/rm/base64, and two `/v1/sessions/ws` clients receiving the same `agent_msg`.
+- `bun run smoke` asserts health, runner connected, workspace put/list/read/mkdir/rm/base64, two `/v1/sessions/ws` clients receiving the same `agent_msg`, cloud SSE `delta`→`done` against a loopback stub, runner WS `delta`→`done` via a fake `BOTBOX_CLI_PROVIDER`, and `GET`/`DELETE /v1/sessions`.
 - OpenCode on the runner uses `/api/session` plus `/api/event` in the agent directory. `OPENCODE_SERVER_PASSWORD` stays on the runner (HTTP Basic user `opencode`). Other local gateways stay on chat completions.
 - The Rune client posts to `BOTBOX_WORKER_URL` (default `http://127.0.0.1:8787`) `/v1/chat/stream` and applies SSE `data:` events in `poll`. SSE events carry `id:`; a dropped stream retries with bounded backoff and `Last-Event-ID` / `resume: true` so SessionHub replays the in-flight turn. Only loopback and private LAN hosts are allowed. A Model field next to the provider chips sends `ChatStreamRequest.model` (empty falls back to the profile default) and the stream header shows the resolved id.
 - The Rune shell also keeps `/v1/sessions/ws?team=` open and applies `queue_status`, `agent_msg`, `file_meta`, `workspace`, and `runner_status` live. Chat `delta`/`done` stay on SSE so a hub broadcast cannot double-append tokens. HTTP queue/message refresh remains the reconnect fallback.
-- Chat turns persist in D1 `chat_turns` (not `messages`). Worker appends the latest user on `/v1/chat/stream` and the assistant on `done`, skipping a retry that repeats the last role+content; `GET /v1/sessions/:sessionId/turns` resumes. The shell sends the last N turns in `messages` and reloads on startup / agent switch. Toolbar **New chat** mints `ses_{agentId}_{…}`, clears in-memory stream/history only (old session stays resumable in D1); agent switch returns to default `ses_{agentId}`.
+- Chat turns persist in D1 `chat_turns` (not `messages`). Worker appends the latest user on `/v1/chat/stream` and the assistant on `done`, skipping a retry that repeats the last role+content; `GET /v1/sessions/:sessionId/turns` resumes. `GET /v1/sessions?agentId=&teamId=&limit=` lists persisted sessions (preview = first user turn); `DELETE /v1/sessions/:sessionId` removes that session's turns. The shell Sessions drawer lists/opens/deletes for the selected agent; a never-sent New chat stays off the list until its first turn. Agent switch still returns to default `ses_{agentId}`. Toolbar **New chat** mints `ses_{agentId}_{…}`, clears in-memory stream/history only (old session stays resumable in D1).
 - Pair tab loads `BOTBOX_PAIRING_URL` (default `http://127.0.0.1:8788`, same loopback/LAN allowlist) — the `apps/web` pairing UI. Windows hosts it via `El::native_view` + wry WebView2; every platform also has **Open in browser** (`Tx::open_url`). macOS/Linux/Android use that path as the primary Pair UX. On a physical Android device, `127.0.0.1` is the phone — `adb reverse tcp:8788 tcp:8788` or a LAN `BOTBOX_PAIRING_URL`.
 - Provider drivers: `openai-compatible`, `opencode-workspace`, `cli-process` (`BOTBOX_CLI_PROVIDER`; JSON stdin → text stdout), `acp` (`BOTBOX_ACP_PROVIDER`; stdio ACP JSON-RPC).
 - Cloud `resolveSecret` only reads the provider key allowlist (`OPENAI_API_KEY`, `KILO_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `CUSTOM_API_KEY`); cloud base URLs must be HTTPS or loopback/LAN HTTP. `RUNNER_TOKEN` is never a provider secret.
@@ -91,7 +91,7 @@
 
 ## Current work
 
-- See [Roadmap.md](Roadmap.md). Live updates + SSE reconnect landed. Remaining Later items wait. R2 parked under Blocked.
+- See [Roadmap.md](Roadmap.md). Session list UI + smoke for both chat routes landed. Remaining Later items wait. R2 parked under Blocked.
 
 ## Learned preferences
 

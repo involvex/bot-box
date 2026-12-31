@@ -3,15 +3,15 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rune::Waker;
 
-use crate::protocol::BotBoxEvent;
-use crate::stream::{parse_worker_url, WorkerEndpoint};
 use crate::State;
+use crate::protocol::BotBoxEvent;
+use crate::stream::{WorkerEndpoint, parse_worker_url};
 
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_BACKOFF_MS: u64 = 8_000;
@@ -83,6 +83,9 @@ pub fn poll(state: &mut State) -> bool {
                 crate::queue::refresh(state);
                 if state.messages_open {
                     crate::messages::refresh(state);
+                }
+                if state.sessions_open {
+                    crate::sessions::refresh(state);
                 }
             }
             LiveNote::Event(event) => apply_live_event(state, &event),

@@ -1,5 +1,28 @@
 # Share draft
 
+## Session list + chat-route smoke
+
+### Audience
+
+Someone who already saved chats in Bot-Box and wants to reopen an older session after a restart, plus anyone running `bun run smoke` who needs proof that cloud SSE and runner chat both finish a turn.
+
+### Announcement
+
+The Rune shell now has a **Sessions** drawer. It lists persisted chats for the selected agent from `GET /v1/sessions`, reopens one with the same resume path as startup, and deletes a session with `DELETE /v1/sessions/:id`. A new chat still stays off the list until the first turn is saved. `bun run smoke` also runs both chat routes: a loopback stub for cloud SSE `delta` → `done`, and a fake CLI provider so the runner streams the same events back over `/v1/sessions/ws`.
+
+Repo: https://github.com/involvex/bot-box
+
+### Free channels (pick one)
+
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
+
+### Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
+
 ## Live updates + SSE reconnect
 
 ### Audience
